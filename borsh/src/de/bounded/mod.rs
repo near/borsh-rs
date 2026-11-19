@@ -14,7 +14,7 @@ use crate::__private::maybestd::{
     string::{String, ToString},
     vec::Vec,
 };
-use crate::error::check_zst;
+use crate::error::check_zst_bounded;
 use crate::io::{Error, ErrorKind, Read, Result};
 
 use super::{ArrayDropGuard, BorshDeserialize, ERROR_NOT_ALL_BYTES_READ};
@@ -62,6 +62,11 @@ pub trait BorshDeserializeBounded: Sized {
         let _ = reader;
         Ok(None)
     }
+
+    /// Whether deserializing this type always consumes zero bytes of input, as in
+    /// [`BorshDeserialize`](crate::BorshDeserialize). Collections reject such element types.
+    #[doc(hidden)]
+    const ENCODES_TO_ZERO_BYTES: bool = false;
 }
 
 /// Bounded counterpart of [`EnumExt`](crate::de::EnumExt).
@@ -87,7 +92,7 @@ where
     T: BorshDeserializeBounded,
     R: Read,
 {
-    check_zst::<T>()?;
+    check_zst_bounded::<T>()?;
 
     let len = u32::deserialize_bounded_alloc(reader, budget)?;
     if len == 0 {
@@ -133,6 +138,9 @@ macro_rules! impl_bounded_via_plain {
     ($($type:ty),+ $(,)?) => {
         $(
             impl $crate::de::BorshDeserializeBounded for $type {
+                const ENCODES_TO_ZERO_BYTES: bool =
+                    <$type as $crate::de::BorshDeserialize>::ENCODES_TO_ZERO_BYTES;
+
                 #[inline]
                 fn deserialize_bounded_alloc<R: $crate::io::Read>(
                     reader: &mut R,
@@ -323,7 +331,7 @@ where
 {
     #[inline]
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
-        check_zst::<K>()?;
+        check_zst_bounded::<K>()?;
         let vec = decode_seq::<(K, V), _>(reader, budget, size::btree::<K, V>)?;
 
         #[cfg(feature = "de_strict_order")]
@@ -339,6 +347,8 @@ where
     T: ToOwned<Owned = U> + ?Sized,
     T::Owned: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = <U as BorshDeserializeBounded>::ENCODES_TO_ZERO_BYTES;
+
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         // Charge first so recursion pays as it goes. On stable Rust only sized types have thin
         // pointers; an unsized `T` reuses the buffer `T::Owned` charged.
