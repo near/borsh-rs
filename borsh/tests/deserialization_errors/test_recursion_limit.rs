@@ -416,3 +416,45 @@ fn test_limit_above_default_outside_other_limits() {
         assert!(from_slice_with_recursion_limit::<Tree>(&data, depth).is_ok());
     });
 }
+
+/// Hand-written recursive decoder that builds its `Box` itself, so the `Box`
+/// impl never sees the recursion. `COUNTED` selects whether it calls
+/// `with_nesting_level`.
+#[derive(Debug, PartialEq)]
+struct HandChain<const COUNTED: bool>(Option<Box<HandChain<COUNTED>>>);
+
+impl<const COUNTED: bool> BorshDeserialize for HandChain<COUNTED> {
+    fn deserialize_reader<R: borsh::io::Read>(reader: &mut R) -> borsh::io::Result<Self> {
+        if !bool::deserialize_reader(reader)? {
+            return Ok(HandChain(None));
+        }
+        let next = if COUNTED {
+            borsh::de::with_nesting_level(|| Self::deserialize_reader(reader))?
+        } else {
+            Self::deserialize_reader(reader)?
+        };
+        Ok(HandChain(Some(Box::new(next))))
+    }
+}
+
+#[test]
+fn test_hand_written_recursion_with_nesting_level() {
+    on_small_stack(|| {
+        // `tree_bytes` has the same layout: `depth` ones, then a zero.
+        assert!(from_slice_with_recursion_limit::<HandChain<true>>(&tree_bytes(10), 10).is_ok());
+        assert_recursion_limit_error(from_slice_with_recursion_limit::<HandChain<true>>(
+            &tree_bytes(11),
+            10,
+        ));
+        assert_recursion_limit_error(from_slice::<HandChain<true>>(&tree_bytes(
+            DEFAULT_RECURSION_LIMIT + 1,
+        )));
+        // Far deeper than the stack allows without the limit.
+        assert_recursion_limit_error(from_slice::<HandChain<true>>(&tree_bytes(1024 * 1024)));
+        // The levels are released after the error.
+        assert!(from_slice::<HandChain<true>>(&tree_bytes(DEFAULT_RECURSION_LIMIT)).is_ok());
+
+        // Without `with_nesting_level` the recursion isn't counted.
+        assert!(from_slice_with_recursion_limit::<HandChain<false>>(&tree_bytes(11), 10).is_ok());
+    });
+}

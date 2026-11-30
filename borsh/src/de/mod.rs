@@ -1164,3 +1164,46 @@ pub fn from_reader_with_recursion_limit<R: Read, T: BorshDeserialize>(
 pub fn with_recursion_limit<T>(limit: usize, f: impl FnOnce() -> Result<T>) -> Result<T> {
     recursion::with_limit(limit, f)
 }
+
+/// Counts one level of nesting towards the recursion limit while `f` runs.
+///
+/// Every `Box<T>` and non-empty `Vec<T>` decoded by this crate's impls counts
+/// as a level (see [`DEFAULT_RECURSION_LIMIT`]). A hand-written
+/// [`BorshDeserialize`] (or `BorshDeserializeBounded`) impl that recurses
+/// without going through either, for example one that builds its own `Box`
+/// or `Rc` around a recursive `deserialize_reader` call, is not counted, so
+/// deeply nested input can overflow the stack. Call this once per level of
+/// such recursion, around the recursive call.
+///
+/// Returns the recursion limit error without calling `f` if the limit is
+/// already reached. Without the `std` feature nesting depth is not tracked,
+/// and this just calls `f`.
+/// # Example
+/// ```
+/// use borsh::{de::with_nesting_level, io::{Read, Result}, BorshDeserialize};
+///
+/// /// A chain of links that is decoded by hand: `true` and the next link, or `false`.
+/// struct Chain(Option<Box<Chain>>);
+///
+/// impl BorshDeserialize for Chain {
+///     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
+///         if bool::deserialize_reader(reader)? {
+///             let next = with_nesting_level(|| Chain::deserialize_reader(reader))?;
+///             Ok(Chain(Some(Box::new(next))))
+///         } else {
+///             Ok(Chain(None))
+///         }
+///     }
+/// }
+///
+/// // 3 links after the first one.
+/// let data = [1u8, 1, 1, 0];
+/// assert!(borsh::from_slice::<Chain>(&data).is_ok());
+/// # #[cfg(feature = "std")]
+/// assert!(borsh::de::from_slice_with_recursion_limit::<Chain>(&data, 2).is_err());
+/// ```
+#[inline]
+pub fn with_nesting_level<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let _guard = RecursionGuard::enter()?;
+    f()
+}
