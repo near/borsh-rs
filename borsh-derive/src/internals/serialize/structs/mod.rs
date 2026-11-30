@@ -32,13 +32,14 @@ pub fn process(input: &ItemStruct, cratename: Path) -> syn::Result<TokenStream2>
         Fields::Unit => {}
     }
     generics_output.extend(&mut where_clause, &cratename);
+    let writer = serialize::writer();
 
     Ok(quote! {
         #[automatically_derived]
         impl #impl_generics #cratename::ser::BorshSerialize for #name #ty_generics #where_clause {
-            fn serialize<__W: #cratename::io::Write>(&self, writer: &mut __W) -> ::core::result::Result<(), #cratename::io::Error> {
+            fn serialize<__W: #cratename::io::Write>(&self, #writer: &mut __W) -> ::core::result::Result<(), #cratename::io::Error> {
                 #body
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
     })
