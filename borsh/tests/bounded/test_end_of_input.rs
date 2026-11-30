@@ -45,10 +45,13 @@ fn test_end_of_input_check_matches_plain_decoding() {
     let [plain, bounded, method] = decode::<Vec<u8>>(&input, ErrorKind::Interrupted);
     assert_eq!(plain, Ok(Vec::from([7, 8])));
     assert_eq!([&bounded, &method], [&plain, &plain]);
-    // Any other error is returned as is, `UnexpectedEof` from the reader too.
-    for kind in [ErrorKind::ConnectionReset, ErrorKind::UnexpectedEof] {
-        let [plain, bounded, method] = decode::<Vec<u8>>(&input, kind);
-        assert_eq!(plain, Err((kind, "end".to_string())));
-        assert_eq!([&bounded, &method], [&plain, &plain]);
-    }
+    // `UnexpectedEof` from the reader is the end of input, as with `read_exact` before.
+    let [plain, bounded, method] = decode::<Vec<u8>>(&input, ErrorKind::UnexpectedEof);
+    assert_eq!(plain, Ok(Vec::from([7, 8])));
+    assert_eq!([&bounded, &method], [&plain, &plain]);
+    // Any other error is returned as is.
+    let kind = ErrorKind::ConnectionReset;
+    let [plain, bounded, method] = decode::<Vec<u8>>(&input, kind);
+    assert_eq!(plain, Err((kind, "end".to_string())));
+    assert_eq!([&bounded, &method], [&plain, &plain]);
 }

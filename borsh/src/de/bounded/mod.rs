@@ -499,14 +499,15 @@ pub fn from_reader_bounded<R: Read, T: BorshDeserializeBounded>(
 ) -> Result<T> {
     budget.charge_bytes(size_of::<T>())?;
     let result = T::deserialize_bounded_alloc(reader, budget)?;
-    // As in `from_reader`: `read`, not `read_exact`, so that end of input (`Ok(0)`) is not
-    // confused with an `UnexpectedEof` error from the reader itself.
+    // As in `from_reader`: end of input is `Ok(0)` or an `UnexpectedEof` error from the
+    // reader itself, and other errors are returned as they are.
     let mut buf = [0u8; 1];
     loop {
         match reader.read(&mut buf) {
             Ok(0) => return Ok(result),
             Ok(_) => return Err(Error::new(ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ)),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(result),
             Err(e) => return Err(e),
         }
     }
