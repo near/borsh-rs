@@ -25,7 +25,7 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
     let mut where_clause = generics::default_where(where_clause);
     let mut variant_arms = TokenStream2::new();
     let use_discriminant = item::contains_use_discriminant(input)?;
-    let discriminants = Discriminants::new(&input.variants);
+    let discriminants = Discriminants::new(input);
     let mut generics_output = deserialize::GenericsOutput::new(&generics, flavor);
 
     for (variant_idx, variant) in input.variants.iter().enumerate() {
@@ -52,8 +52,10 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
         Ok(return_value)
     };
     let budget = deserialize::budget_ident();
+    let check_fit_in_u8 = discriminants.check_fit_in_u8(input, use_discriminant);
     match flavor {
         Flavor::Plain => Ok(quote! {
+            #check_fit_in_u8
             #[automatically_derived]
             impl #impl_generics #cratename::de::BorshDeserialize for #name #ty_generics #where_clause {
                 fn deserialize_reader<__R: #cratename::io::Read>(reader: &mut __R) -> ::core::result::Result<Self, #cratename::io::Error> {
@@ -73,6 +75,7 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
             }
         }),
         Flavor::Bounded => Ok(quote! {
+            #check_fit_in_u8
             #[automatically_derived]
             impl #impl_generics #cratename::de::BorshDeserializeBounded for #name #ty_generics #where_clause {
                 fn deserialize_bounded_alloc<__R: #cratename::io::Read>(
