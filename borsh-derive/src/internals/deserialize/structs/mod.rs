@@ -59,9 +59,9 @@ fn process_flavor(
         Some(init) => quote! {
             let mut return_value = #return_value;
             #init
-            Ok(return_value)
+            ::core::result::Result::Ok(return_value)
         },
-        None => quote! { Ok(#return_value) },
+        None => quote! { ::core::result::Result::Ok(#return_value) },
     };
     let budget = deserialize::budget_ident();
     match flavor {
