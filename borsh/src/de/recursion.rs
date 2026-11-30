@@ -49,6 +49,9 @@ mod imp {
     struct State {
         depth: Cell<usize>,
         limit: Cell<usize>,
+        /// Whether `limit` was set by an enclosing `with_limit` call, rather
+        /// than being the default.
+        explicit: Cell<bool>,
     }
 
     std::thread_local! {
@@ -56,6 +59,7 @@ mod imp {
             State {
                 depth: Cell::new(0),
                 limit: Cell::new(DEFAULT_RECURSION_LIMIT),
+                explicit: Cell::new(false),
             }
         };
     }
@@ -95,14 +99,36 @@ mod imp {
 
     /// Runs `f` with the nesting limit set to `limit`, restoring the previous
     /// limit afterwards. Depth already in use by an enclosing call still counts.
+    ///
+    /// Inside another `with_limit` call the lower of the two limits applies, so
+    /// an inner call can tighten the limit but not raise it. Outside of one,
+    /// `limit` replaces the default and may be higher than it.
     pub(crate) fn with_limit<T>(limit: usize, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        struct Restore(usize);
+        struct Restore {
+            limit: usize,
+            explicit: bool,
+        }
         impl Drop for Restore {
             fn drop(&mut self) {
-                STATE.with(|state| state.limit.set(self.0));
+                STATE.with(|state| {
+                    state.limit.set(self.limit);
+                    state.explicit.set(self.explicit);
+                });
             }
         }
-        let _restore = Restore(STATE.with(|state| state.limit.replace(limit)));
+        let _restore = STATE.with(|state| {
+            let prev = Restore {
+                limit: state.limit.get(),
+                explicit: state.explicit.get(),
+            };
+            state.limit.set(if prev.explicit {
+                prev.limit.min(limit)
+            } else {
+                limit
+            });
+            state.explicit.set(true);
+            prev
+        });
         f()
     }
 }
