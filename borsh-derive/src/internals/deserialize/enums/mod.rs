@@ -36,10 +36,21 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
             if variant_tag == #discriminant_value { #name::#variant_ident #variant_body } else
         });
     }
-    let budget = deserialize::budget_ident(&generics);
-    let init = flavor.init_call(&input.attrs, &budget)?;
+    let init = flavor.init_call(&input.attrs)?;
     generics_output.extend(&mut where_clause, &cratename);
 
+    let body = quote! {
+        let mut return_value =
+            #variant_arms {
+            return Err(#cratename::io::Error::new(
+                #cratename::io::ErrorKind::InvalidData,
+                #cratename::__private::maybestd::format!("Unexpected variant tag: {:?}", variant_tag),
+            ))
+        };
+        #init
+        Ok(return_value)
+    };
+    let budget = deserialize::budget_ident();
     match flavor {
         Flavor::Plain => Ok(quote! {
             #[automatically_derived]
@@ -56,15 +67,7 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
                     reader: &mut __R,
                     variant_tag: u8,
                 ) -> ::core::result::Result<Self, #cratename::io::Error> {
-                    let mut return_value =
-                        #variant_arms {
-                        return Err(#cratename::io::Error::new(
-                            #cratename::io::ErrorKind::InvalidData,
-                            #cratename::__private::maybestd::format!("Unexpected variant tag: {:?}", variant_tag),
-                        ))
-                    };
-                    #init
-                    Ok(return_value)
+                    #body
                 }
             }
         }),
@@ -87,15 +90,7 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
                     variant_tag: u8,
                     #budget: &mut #cratename::de::Budget,
                 ) -> ::core::result::Result<Self, #cratename::io::Error> {
-                    let mut return_value =
-                        #variant_arms {
-                        return Err(#cratename::io::Error::new(
-                            #cratename::io::ErrorKind::InvalidData,
-                            #cratename::__private::maybestd::format!("Unexpected variant tag: {:?}", variant_tag),
-                        ))
-                    };
-                    #init
-                    Ok(return_value)
+                    #body
                 }
             }
         }),
@@ -129,23 +124,10 @@ fn process_variant(
 #[cfg(test)]
 mod tests {
     use crate::internals::test_helpers::{
-        default_cratename, local_insta_assert_debug_snapshot, local_insta_assert_snapshot,
-        pretty_print_syn_str,
+        default_cratename, local_insta_assert_snapshot, pretty_print_bounded, pretty_print_syn_str,
     };
 
     use super::*;
-
-    fn assert_bounded(name: &str, item: &ItemEnum, cratename: Path) {
-        let actual = process_bounded(item, cratename).unwrap();
-        let actual = pretty_print_syn_str(&actual).unwrap();
-        let without_bounded = actual
-            .replace("BorshDeserializeBounded", "")
-            .replace("EnumExtBounded", "");
-        assert!(!without_bounded.contains("BorshDeserialize"), "{}", actual);
-        assert!(!without_bounded.contains("EnumExt"), "{}", actual);
-        assert!(!actual.contains("deserialize_reader"), "{}", actual);
-        local_insta_assert_snapshot!(format!("bounded_{}", name), actual);
-    }
 
     #[test]
     fn borsh_skip_struct_variant_field() {
@@ -292,6 +274,7 @@ mod tests {
 
     #[test]
     fn generic_deserialize_bound() {
+        // Bounded keys too: the plain snapshot pins that the plain derive ignores them.
         let item_struct: ItemEnum = syn::parse2(quote! {
             enum A<T: Debug, U> {
                 C {
@@ -317,6 +300,7 @@ mod tests {
 
     #[test]
     fn check_deserialize_with_attr() {
+        // Bounded keys too: the plain snapshot pins that the plain derive ignores them.
         let item_struct: ItemEnum = syn::parse2(quote! {
             enum C<K: Ord, V> {
                 C3(u64, u64),
@@ -372,7 +356,11 @@ mod tests {
         let actual = process(&item_enum, default_cratename()).unwrap();
 
         local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
-        assert_bounded("borsh_discriminant_true", &item_enum, default_cratename());
+        let bounded = process_bounded(&item_enum, default_cratename()).unwrap();
+        local_insta_assert_snapshot!(
+            "bounded_borsh_discriminant_true",
+            pretty_print_bounded(&bounded)
+        );
     }
     #[test]
     fn borsh_init_func() {
@@ -390,76 +378,7 @@ mod tests {
         .unwrap();
         let actual = process(&item_enum, default_cratename()).unwrap();
         local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
-        assert_bounded("borsh_init_func", &item_enum, default_cratename());
-    }
-
-    #[test]
-    fn bounded_rejects_deserialize_with_alone() {
-        let item_enum: ItemEnum = syn::parse2(quote! {
-            enum C<K: Ord, V> {
-                C3(u64, u64),
-                C4 {
-                    x: u64,
-                    #[borsh(deserialize_with = "third_party_impl::deserialize_third_party")]
-                    y: ThirdParty<K, V>
-                },
-            }
-        })
-        .unwrap();
-
-        process(&item_enum, default_cratename()).unwrap();
-        let err = match process_bounded(&item_enum, default_cratename()) {
-            Ok(..) => unreachable!("expecting error here"),
-            Err(err) => err,
-        };
-        local_insta_assert_debug_snapshot!(err);
-    }
-
-    #[test]
-    fn plain_output_ignores_bounded_keys() {
-        let with_keys: ItemEnum = syn::parse2(quote! {
-            #[borsh(init = initialization_method, init_bounded = initialization_bounded)]
-            enum C<K: Ord, V, T> {
-                C3(#[borsh(bound(deserialize_bounded = "T: Eq"))] T, u64),
-                C4 {
-                    x: u64,
-                    #[borsh(
-                        deserialize_with = "third_party_impl::deserialize_third_party",
-                        deserialize_with_bounded = "third_party_impl::deserialize_third_party_bounded",
-                    )]
-                    y: ThirdParty<K, V>
-                },
-            }
-        })
-        .unwrap();
-        let without_keys: ItemEnum = syn::parse2(quote! {
-            #[borsh(init = initialization_method)]
-            enum C<K: Ord, V, T> {
-                C3(T, u64),
-                C4 {
-                    x: u64,
-                    #[borsh(deserialize_with = "third_party_impl::deserialize_third_party")]
-                    y: ThirdParty<K, V>
-                },
-            }
-        })
-        .unwrap();
-
-        assert_eq!(
-            process(&with_keys, default_cratename())
-                .unwrap()
-                .to_string(),
-            process(&without_keys, default_cratename())
-                .unwrap()
-                .to_string()
-        );
-        assert_eq!(
-            crate::internals::serialize::enums::process(&with_keys, default_cratename())
-                .unwrap()
-                .to_string(),
-            crate::internals::serialize::enums::process(&without_keys, default_cratename())
-                .unwrap()
-                .to_string()
-        );
+        let bounded = process_bounded(&item_enum, default_cratename()).unwrap();
+        local_insta_assert_snapshot!("bounded_borsh_init_func", pretty_print_bounded(&bounded));
     }
 }

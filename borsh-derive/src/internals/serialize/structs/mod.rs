@@ -230,12 +230,14 @@ mod tests {
 
     #[test]
     fn generic_serialize_bound() {
+        // Bounded keys too: the snapshot pins that the serializer ignores them.
         let item_struct: ItemStruct = syn::parse2(quote! {
             struct C<T: Debug, U> {
                 a: String,
                 #[borsh(bound(serialize =
                     "T: borsh::ser::BorshSerialize + PartialOrd,
-                     U: borsh::ser::BorshSerialize"
+                     U: borsh::ser::BorshSerialize",
+                    deserialize_bounded = "T: borsh::de::BorshDeserializeBounded"
                 ))]
                 b: HashMap<T, U>,
             }
@@ -267,9 +269,14 @@ mod tests {
 
     #[test]
     fn check_serialize_with_attr() {
+        // Bounded keys too: the snapshot pins that the serializer ignores them.
         let item_struct: ItemStruct = syn::parse2(quote! {
+            #[borsh(init_bounded = initialization_bounded)]
             struct A<K: Ord, V> {
-                #[borsh(serialize_with = "third_party_impl::serialize_third_party")]
+                #[borsh(
+                    serialize_with = "third_party_impl::serialize_third_party",
+                    deserialize_with_bounded = "third_party_impl::deserialize_third_party_bounded",
+                )]
                 x: ThirdParty<K, V>,
                 y: u64,
             }

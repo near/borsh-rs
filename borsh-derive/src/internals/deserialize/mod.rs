@@ -1,10 +1,11 @@
 use proc_macro2::{Span, TokenStream as TokenStream2};
-use quote::quote;
+use quote::{quote, ToTokens};
 use syn::{Attribute, ExprPath, Generics, Ident, Path};
 
 use super::{
     attributes::{
-        field, item, BoundType, DESERIALIZE_WITH, DESERIALIZE_WITH_BOUNDED, INIT, INIT_BOUNDED,
+        field, item, BoundType, Symbol, DESERIALIZE_WITH, DESERIALIZE_WITH_BOUNDED, INIT,
+        INIT_BOUNDED,
     },
     generics,
 };
@@ -46,54 +47,43 @@ impl Flavor {
         syn::parse2(path).unwrap()
     }
 
-    fn call_args(self, budget: &Ident) -> TokenStream2 {
+    fn call_args(self) -> TokenStream2 {
         match self {
             Flavor::Plain => quote! { reader },
-            Flavor::Bounded => quote! { reader, #budget },
+            Flavor::Bounded => {
+                let budget = budget_ident();
+                quote! { reader, #budget }
+            }
         }
     }
 
-    /// Reject plain-only custom decoders: they would bypass the memory limit.
     fn field_fn(self, parsed: &field::Attributes) -> syn::Result<Option<ExprPath>> {
         match self {
             Flavor::Plain => Ok(parsed.deserialize_with.clone()),
-            Flavor::Bounded => match (&parsed.deserialize_with_bounded, &parsed.deserialize_with) {
-                (Some(bounded), _) => Ok(Some(bounded.clone())),
-                (None, Some(plain)) => Err(syn::Error::new_spanned(
-                    plain,
-                    format!(
-                        "`{}` has no bounded counterpart; add `{} = \"...\"`",
-                        DESERIALIZE_WITH.0, DESERIALIZE_WITH_BOUNDED.0
-                    ),
-                )),
-                (None, None) => Ok(None),
-            },
+            Flavor::Bounded => bounded_or_reject(
+                parsed.deserialize_with_bounded.clone(),
+                parsed.deserialize_with.clone(),
+                DESERIALIZE_WITH,
+                DESERIALIZE_WITH_BOUNDED,
+            ),
         }
     }
 
-    /// Reject a plain-only `init`: it would allocate without charging.
     fn init_fn(self, attrs: &[Attribute]) -> syn::Result<Option<Path>> {
         match self {
             Flavor::Plain => item::contains_initialize_with(attrs),
-            Flavor::Bounded => match (
+            Flavor::Bounded => bounded_or_reject(
                 item::contains_initialize_bounded_with(attrs)?,
                 item::contains_initialize_with(attrs)?,
-            ) {
-                (Some(bounded), _) => Ok(Some(bounded)),
-                (None, Some(plain)) => Err(syn::Error::new_spanned(
-                    plain,
-                    format!(
-                        "`{}` has no bounded counterpart; add `{} = ...`",
-                        INIT.0, INIT_BOUNDED.0
-                    ),
-                )),
-                (None, None) => Ok(None),
-            },
+                INIT,
+                INIT_BOUNDED,
+            ),
         }
     }
 
     /// Calls the item's init function on `return_value`, if it has one.
-    fn init_call(self, attrs: &[Attribute], budget: &Ident) -> syn::Result<Option<TokenStream2>> {
+    fn init_call(self, attrs: &[Attribute]) -> syn::Result<Option<TokenStream2>> {
+        let budget = budget_ident();
         Ok(self.init_fn(attrs)?.map(|method| match self {
             Flavor::Plain => quote! { return_value.#method(); },
             Flavor::Bounded => quote! { return_value.#method(#budget)?; },
@@ -101,29 +91,33 @@ impl Flavor {
     }
 }
 
-/// Avoid generic parameter names, which could turn the budget binding into a const pattern.
-/// A mixed-site span prevents the binding from capturing user paths such as
-/// `deserialize_with_bounded = "budget"`.
-fn budget_ident(generics: &Generics) -> Ident {
-    use syn::ext::IdentExt;
-
-    // `r#__budget` names the same parameter as `__budget`.
-    let mut name = String::from("__budget");
-    while generics
-        .type_params()
-        .any(|param| param.ident.unraw() == name)
-        || generics
-            .const_params()
-            .any(|param| param.ident.unraw() == name)
-    {
-        name.push('_');
+/// A plain-only item would be decoded or run without the limit.
+fn bounded_or_reject<T: ToTokens>(
+    bounded: Option<T>,
+    plain: Option<T>,
+    plain_key: Symbol,
+    bounded_key: Symbol,
+) -> syn::Result<Option<T>> {
+    match (bounded, plain) {
+        (None, Some(plain)) => Err(syn::Error::new_spanned(
+            plain,
+            format!(
+                "`{}` has no bounded counterpart; add `{}`",
+                plain_key.0, bounded_key.1
+            ),
+        )),
+        (bounded, _) => Ok(bounded),
     }
-    Ident::new(&name, Span::mixed_site())
+}
+
+/// Mixed-site, so user paths named `__budget` (a decoder function, a discriminant expression)
+/// keep resolving to the user's item.
+fn budget_ident() -> Ident {
+    Ident::new("__budget", Span::mixed_site())
 }
 
 struct GenericsOutput {
     flavor: Flavor,
-    budget: Ident,
     overrides: Vec<syn::WherePredicate>,
     default_visitor: generics::FindTyParams,
     deserialize_visitor: generics::FindTyParams,
@@ -133,7 +127,6 @@ impl GenericsOutput {
     fn new(generics: &Generics, flavor: Flavor) -> Self {
         Self {
             flavor,
-            budget: budget_ident(generics),
             overrides: vec![],
             deserialize_visitor: generics::FindTyParams::new(generics),
             default_visitor: generics::FindTyParams::new_for_default(generics),
@@ -177,7 +170,7 @@ fn process_field(
             generics.deserialize_visitor.visit_field(field);
         }
         let with = flavor.field_fn(&parsed)?;
-        field_output(field_name, cratename, with, flavor, &generics.budget)
+        field_output(field_name, cratename, with, flavor)
     };
     body.extend(delta);
     Ok(())
@@ -190,10 +183,9 @@ fn field_output(
     cratename: &Path,
     deserialize_with: Option<ExprPath>,
     flavor: Flavor,
-    budget: &Ident,
 ) -> TokenStream2 {
     let path: ExprPath = deserialize_with.unwrap_or_else(|| flavor.default_field_fn(cratename));
-    let args = flavor.call_args(budget);
+    let args = flavor.call_args();
     if let Some(field_name) = field_name {
         quote! {
             #field_name: #path(#args)?,

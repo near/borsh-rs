@@ -12,6 +12,18 @@ pub fn pretty_print_syn_str(input: &TokenStream) -> syn::Result<String> {
     Ok(prettyplease::unparse(&syn_file))
 }
 
+/// Pretty-prints a bounded derive's output, which must name no plain trait or method.
+pub fn pretty_print_bounded(input: &TokenStream) -> String {
+    let actual = pretty_print_syn_str(input).unwrap();
+    let without_bounded = actual
+        .replace("BorshDeserializeBounded", "")
+        .replace("EnumExtBounded", "");
+    assert!(!without_bounded.contains("BorshDeserialize"), "{}", actual);
+    assert!(!without_bounded.contains("EnumExt"), "{}", actual);
+    assert!(!actual.contains("deserialize_reader"), "{}", actual);
+    actual
+}
+
 pub fn debug_print_vec_of_tokenizable<T: ToTokens>(optional: Option<Vec<T>>) -> String {
     let mut s = String::new();
     if let Some(vec) = optional {

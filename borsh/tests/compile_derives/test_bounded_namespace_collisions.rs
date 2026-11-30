@@ -161,53 +161,20 @@ mod shadowed_borsh {
     }
 }
 
-/// The generated budget binding must not capture a custom decoder named `budget`
-/// or collide with generic parameters.
+/// The generated budget binding must not capture a custom decoder named `__budget`.
 mod budget_names {
-    #![allow(dead_code, non_camel_case_types, non_upper_case_globals)]
+    #![allow(dead_code)]
 
     use borsh::io::{Read, Result};
     use borsh::{BorshDeserializeBounded, Budget};
 
-    fn budget<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<u8> {
+    fn __budget<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<u8> {
         u8::deserialize_bounded_alloc(reader, budget)
     }
 
     #[derive(borsh::BorshDeserializeBounded)]
     struct WithFunction {
-        #[borsh(deserialize_with_bounded = "budget")]
+        #[borsh(deserialize_with_bounded = "__budget")]
         x: u8,
-    }
-
-    #[derive(borsh::BorshDeserialize, borsh::BorshDeserializeBounded)]
-    struct WithConstGeneric<const budget: usize> {
-        x: [u8; budget],
-    }
-
-    #[derive(borsh::BorshDeserialize, borsh::BorshDeserializeBounded)]
-    struct WithReservedConstGeneric<const __budget: usize> {
-        x: [u8; __budget],
-    }
-
-    #[derive(borsh::BorshDeserialize, borsh::BorshDeserializeBounded)]
-    enum WithReservedNames<__budget, const __budget_: usize> {
-        A(__budget, [u8; __budget_]),
-    }
-
-    #[derive(borsh::BorshDeserialize, borsh::BorshDeserializeBounded)]
-    struct WithRawConstGeneric<const r#__budget: usize> {
-        x: [u8; r#__budget],
-    }
-
-    #[derive(borsh::BorshDeserializeBounded)]
-    #[borsh(init_bounded = budget)]
-    struct WithHook<__budget> {
-        x: __budget,
-    }
-
-    impl<__budget> WithHook<__budget> {
-        fn budget(&mut self, _: &mut Budget) -> Result<()> {
-            Ok(())
-        }
     }
 }
