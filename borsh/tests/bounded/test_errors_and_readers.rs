@@ -371,20 +371,19 @@ where
     }
 }
 
-/// `read_exact` retries `Interrupted`; the `u8` byte loop's `read` passes it on.
+/// `Interrupted` is retried, by `read_exact` and by the `u8` byte loop alike.
 #[test]
 fn test_interrupted_reads() {
     // A length prefix of 4 bytes, then the byte loop.
-    assert_interruptions(&vec![1u8, 2, 3], 4..7);
+    assert_interruptions(&vec![1u8, 2, 3], 0..0);
     // Only `read_exact`.
     assert_interruptions(&[1u8, 2, 3], 0..0);
 
     // Between the first and the second window.
-    let input = to_vec(&vec![7u8; MIB + 1]).unwrap();
-    assert_eq!(
-        error_of(failing::<Vec<u8>>(&input, 4 + MIB, ErrorKind::Interrupted)),
-        (ErrorKind::Interrupted, "custom failure".to_string())
-    );
+    let value = vec![7u8; MIB + 1];
+    let input = to_vec(&value).unwrap();
+    // `assert!` rather than `assert_eq!`, so a failure does not print megabytes.
+    assert!(failing::<Vec<u8>>(&input, 4 + MIB, ErrorKind::Interrupted).unwrap() == value);
 }
 
 /// After the value, any reader error but EOF is reported as trailing bytes.
