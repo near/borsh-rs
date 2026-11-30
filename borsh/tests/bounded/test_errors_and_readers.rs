@@ -394,23 +394,25 @@ where
     T: BorshSerialize + BorshDeserialize + BorshDeserializeBounded + PartialEq + Debug,
 {
     let input = to_vec(value).unwrap();
-    for at in 0..=input.len() + 1 {
-        let result = failing::<T>(&input, at, ErrorKind::Other);
-        let context = format!("{:?} failing after {} bytes", value, at);
-        match at.cmp(&input.len()) {
-            Ordering::Less => assert_eq!(
-                error_of(result),
-                (ErrorKind::Other, "custom failure".to_string()),
-                "{}",
-                context
-            ),
-            Ordering::Equal => assert_eq!(
-                error_of(result),
-                (ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ.to_string()),
-                "{}",
-                context
-            ),
-            Ordering::Greater => assert_eq!(&result.unwrap(), value, "{}", context),
+    for kind in [ErrorKind::Other, ErrorKind::ConnectionAborted] {
+        for at in 0..=input.len() + 1 {
+            let result = failing::<T>(&input, at, kind);
+            let context = format!("{:?} failing with {:?} after {} bytes", value, kind, at);
+            match at.cmp(&input.len()) {
+                Ordering::Less => assert_eq!(
+                    error_of(result),
+                    (kind, "custom failure".to_string()),
+                    "{}",
+                    context
+                ),
+                Ordering::Equal => assert_eq!(
+                    error_of(result),
+                    (ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ.to_string()),
+                    "{}",
+                    context
+                ),
+                Ordering::Greater => assert_eq!(&result.unwrap(), value, "{}", context),
+            }
         }
     }
 }

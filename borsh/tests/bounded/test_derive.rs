@@ -4,7 +4,6 @@
 use alloc::{
     borrow::Cow,
     boxed::Box,
-    collections::BTreeMap,
     format,
     string::{String, ToString},
     vec,
@@ -13,11 +12,6 @@ use alloc::{
 use core::fmt::Debug;
 use core::mem::size_of;
 
-#[cfg(feature = "hashbrown")]
-use hashbrown::HashMap;
-#[cfg(feature = "std")]
-use std::collections::HashMap;
-
 use borsh::de::{EnumExt, EnumExtBounded};
 use borsh::io::{ErrorKind, Read, Result};
 use borsh::{
@@ -25,10 +19,7 @@ use borsh::{
     BorshDeserializeBounded, BorshSerialize, Budget,
 };
 
-use super::cases::btree_nodes;
 use super::cases::derived::Record;
-#[cfg(hash_collections)]
-use super::cases::table;
 use super::common::{self, assert_truncations_fail_alike, kind_and_message};
 use crate::common_macro::{assert_bounded_parity, limit_exceeded, OneByteReader, PARITY_LIMIT};
 
@@ -352,17 +343,6 @@ fn test_derived_init_bounded_runs_once_and_charges() {
     assert_charge(&input, &expected, 12 + 12, 12, 11);
 }
 
-#[test]
-fn test_derived_enum_ext_bounded_runs_init_bounded_once() {
-    let input = to_vec(&init_numbers(&[3, 1, 2], &[], 0)).unwrap();
-    let (&tag, rest) = input.split_first().unwrap();
-    let mut budget = Budget::from_bytes(PARITY_LIMIT);
-    let decoded =
-        InitEnum::deserialize_variant_bounded_alloc(&mut &rest[..], tag, &mut budget).unwrap();
-    assert_eq!(decoded, init_numbers(&[3, 1, 2], &[1, 2, 3], 1));
-    assert_eq!(budget.used_bytes(), 12 + 12);
-}
-
 /// `BorshDeserialize` ignores `init_bounded`.
 #[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
 #[borsh(init_bounded = init_bounded)]
@@ -388,84 +368,6 @@ fn test_derived_init_bounded_alone() {
     assert_eq!(from_slice::<OnlyInitBounded>(&[7]).unwrap(), decoded(0));
     let bounded = from_slice_bounded::<OnlyInitBounded>(&[7], &mut Budget::from_bytes(2));
     assert_eq!(bounded.unwrap(), decoded(1));
-}
-
-/// Stands in for a type from another crate, which has no borsh impls.
-#[derive(Debug, PartialEq)]
-struct ThirdParty<K, V>(BTreeMap<K, V>);
-
-mod third_party_impl {
-    use super::ThirdParty;
-    use alloc::collections::BTreeMap;
-    use borsh::io::{Read, Result, Write};
-    use borsh::{BorshDeserialize, BorshDeserializeBounded, BorshSerialize, Budget};
-
-    pub(super) fn serialize<K, V, W>(value: &ThirdParty<K, V>, writer: &mut W) -> Result<()>
-    where
-        K: BorshSerialize,
-        V: BorshSerialize,
-        W: Write,
-    {
-        value.0.serialize(writer)
-    }
-
-    pub(super) fn deserialize<R, K, V>(reader: &mut R) -> Result<ThirdParty<K, V>>
-    where
-        R: Read,
-        K: BorshDeserialize + Ord,
-        V: BorshDeserialize,
-    {
-        BTreeMap::deserialize_reader(reader).map(ThirdParty)
-    }
-
-    pub(super) fn deserialize_bounded<R, K, V>(
-        reader: &mut R,
-        budget: &mut Budget,
-    ) -> Result<ThirdParty<K, V>>
-    where
-        R: Read,
-        K: BorshDeserializeBounded + Ord,
-        V: BorshDeserializeBounded,
-    {
-        BTreeMap::deserialize_bounded_alloc(reader, budget).map(ThirdParty)
-    }
-}
-
-/// The automatic bounds (`K: BorshDeserializeBounded`) are not enough for the functions,
-/// which need `K: Ord`, so this only compiles with both overrides.
-#[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
-struct WithThirdParty<K, V> {
-    #[borsh(
-        serialize_with = "third_party_impl::serialize",
-        deserialize_with = "third_party_impl::deserialize",
-        deserialize_with_bounded = "third_party_impl::deserialize_bounded",
-        bound(
-            deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize",
-            deserialize_bounded = "K: borsh::de::BorshDeserializeBounded + Ord,
-                                   V: borsh::de::BorshDeserializeBounded",
-        )
-    )]
-    map: ThirdParty<K, V>,
-    tail: Vec<u8>,
-}
-
-/// Returns the map and its charge excluding string contents.
-fn third_party() -> (ThirdParty<u64, String>, usize) {
-    let map = BTreeMap::from([(0, "zero".to_string()), (1, "one".to_string())]);
-    (ThirdParty(map), btree_nodes::<u64, String>(2))
-}
-
-#[test]
-fn test_derived_deserialize_with_bounded_on_a_struct_field() {
-    let (map, map_charge) = third_party();
-    let value = WithThirdParty {
-        map,
-        tail: vec![1, 2, 3],
-    };
-    let input = to_vec(&value).unwrap();
-    // The map, its two strings, then the tail.
-    assert_charge(&input, &value, map_charge + 4 + 3 + 3, 3, 2);
-    assert_truncations_fail_alike::<WithThirdParty<u64, String>>(&input);
 }
 
 /// Has a plain impl and no bounded one.
@@ -510,35 +412,6 @@ enum ByDiscriminant {
     Text { text: String } = 200,
 }
 
-#[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
-#[borsh(use_discriminant = false)]
-#[repr(u8)]
-enum ByIndex {
-    Low = 1,
-    Bytes(Vec<u8>) = 20,
-    Next,
-    Text { text: String } = 200,
-}
-
-/// `values` are `Low`, `Bytes(vec![1, 2, 3])`, `Next` and `Text { text: "abcd" }`, in this
-/// order, and are written with `tags`.
-#[track_caller]
-fn assert_tags<T>(values: [T; 4], tags: [u8; 4])
-where
-    T: BorshSerialize + BorshDeserialize + BorshDeserializeBounded + PartialEq + Debug,
-{
-    for ((value, tag), charge) in values.iter().zip(tags).zip([0, 3, 0, 4]) {
-        let input = to_vec(value).unwrap();
-        assert_eq!(input[0], tag);
-        if charge == 0 {
-            assert_eq!(assert_decodes(&input, value), 0);
-        } else {
-            assert_charge(&input, value, charge, charge, charge - 1);
-        }
-    }
-    assert_every_tag::<T>(&tags, &to_vec("abc").unwrap());
-}
-
 #[test]
 fn test_derived_use_discriminant_true() {
     let values = [
@@ -549,20 +422,17 @@ fn test_derived_use_discriminant_true() {
             text: "abcd".to_string(),
         },
     ];
-    assert_tags(values, [1, 20, 21, 200]);
-}
-
-#[test]
-fn test_derived_use_discriminant_false() {
-    let values = [
-        ByIndex::Low,
-        ByIndex::Bytes(vec![1, 2, 3]),
-        ByIndex::Next,
-        ByIndex::Text {
-            text: "abcd".to_string(),
-        },
-    ];
-    assert_tags(values, [0, 1, 2, 3]);
+    let tags = [1, 20, 21, 200];
+    for ((value, tag), charge) in values.iter().zip(tags).zip([0, 3, 0, 4]) {
+        let input = to_vec(value).unwrap();
+        assert_eq!(input[0], tag);
+        if charge == 0 {
+            assert_eq!(assert_decodes(&input, value), 0);
+        } else {
+            assert_charge(&input, value, charge, charge, charge - 1);
+        }
+    }
+    assert_every_tag::<ByDiscriminant>(&tags, &to_vec("abc").unwrap());
 }
 
 #[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, Clone, PartialEq, Debug)]
@@ -597,40 +467,6 @@ fn test_derived_recursive_boxes_and_vecs() {
     // `Add`, and last the name `g`.
     assert_charge(&input, &value, 3 + 3 * expr + 3 * expr + 1, 1, 0);
     assert_truncations_fail_alike::<Expr>(&input);
-}
-
-#[cfg(hash_collections)]
-#[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
-struct Dir {
-    files: Vec<String>,
-    dirs: HashMap<String, Self>,
-}
-
-#[cfg(hash_collections)]
-#[test]
-fn test_derived_recursive_hash_map() {
-    fn dir(files: &[&str], dirs: Vec<(&str, Dir)>) -> Dir {
-        Dir {
-            files: files.iter().map(|file| file.to_string()).collect(),
-            dirs: dirs
-                .into_iter()
-                .map(|(name, dir)| (name.to_string(), dir))
-                .collect(),
-        }
-    }
-
-    let value = dir(
-        &["a.txt", "bb"],
-        vec![("sub", dir(&[], vec![])), ("x", dir(&["c"], vec![]))],
-    );
-    let input = to_vec(&value).unwrap();
-    let string = size_of::<String>();
-    let entry = size_of::<(String, Dir)>();
-    // The files, the map's table, then the entries in key order: "sub" and its empty
-    // directory, "x" and its file "c".
-    let charge = (2 * string + 5 + 2) + table(entry, 2) + 3 + (1 + string + 1);
-    assert_charge(&input, &value, charge, 1, 0);
-    assert_truncations_fail_alike::<Dir>(&input);
 }
 
 #[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]

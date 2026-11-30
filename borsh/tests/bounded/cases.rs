@@ -445,6 +445,19 @@ pub fn cases() -> Vec<Case> {
         }
     }
 
+    // Entries that allocate: the table, then 36 key and 72 value bytes.
+    #[cfg(any(feature = "std", feature = "hashbrown"))]
+    cases.push(case(
+        "HashMap<String, Vec<u8>> of 8".into(),
+        &(1..=8)
+            .map(|i| ("k".repeat(i), vec![7u8; 2 * i]))
+            .collect::<HashMap<_, _>>(),
+        table(size_of::<(String, Vec<u8>)>(), 8) + 36 + 72,
+        // The last key is the longest; its value is the last charge.
+        single(16),
+        Alloc::HashTable { entries: 8 },
+    ));
+
     // Charges are not refunded: a value dropped for a duplicate key stays charged.
     #[cfg(not(feature = "de_strict_order"))]
     cases.push(case_input::<BTreeMap<u64, Vec<u8>>>(

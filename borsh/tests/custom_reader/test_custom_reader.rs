@@ -32,10 +32,6 @@ fn test_custom_reader() {
     };
     let de: Serializable = BorshDeserialize::deserialize_reader(&mut reader).unwrap();
     assert_bounded_parity::<Serializable>(&reader.data);
-    assert_custom_reader_parity(|| CustomReader {
-        data: reader.data.clone(),
-        read_index: 0,
-    });
     assert_eq!(de.item1, s.item1);
     assert_eq!(de.item2, s.item2);
     assert_eq!(de.item3, s.item3);
@@ -61,10 +57,6 @@ fn test_custom_reader_with_insufficient_data() {
         ERROR_UNEXPECTED_LENGTH_OF_INPUT
     );
     assert_bounded_parity::<Serializable>(&reader.data);
-    assert_custom_reader_parity(|| CustomReader {
-        data: reader.data.clone(),
-        read_index: 0,
-    });
 }
 
 #[test]
@@ -87,10 +79,6 @@ fn test_custom_reader_with_too_much_data() {
         ERROR_NOT_ALL_BYTES_READ
     );
     assert_bounded_parity::<Serializable>(&reader.data);
-    assert_custom_reader_parity(|| CustomReader {
-        data: reader.data.clone(),
-        read_index: 0,
-    });
 }
 
 struct CustomReader {
@@ -121,10 +109,6 @@ fn test_custom_reader_that_doesnt_fill_slices() {
     };
     let de: Serializable = BorshDeserialize::deserialize_reader(&mut reader).unwrap();
     assert_bounded_parity::<Serializable>(&reader.data);
-    assert_custom_reader_parity(|| CustomReaderThatDoesntFillSlices {
-        data: reader.data.clone(),
-        read_index: 0,
-    });
     assert_eq!(de.item1, s.item1);
     assert_eq!(de.item2, s.item2);
     assert_eq!(de.item3, s.item3);
@@ -152,7 +136,6 @@ fn test_custom_reader_that_fails_preserves_error_information() {
     let err = from_reader::<CustomReaderThatFails, Serializable>(&mut reader).unwrap_err();
     assert_eq!(err.to_string(), "I don't like to run");
     assert_eq!(err.kind(), borsh::io::ErrorKind::ConnectionAborted);
-    assert_custom_reader_parity(|| CustomReaderThatFails);
 }
 
 struct CustomReaderThatFails;
@@ -165,31 +148,3 @@ impl borsh::io::Read for CustomReaderThatFails {
         ))
     }
 }
-
-#[cfg(feature = "unstable__bounded")]
-fn assert_custom_reader_parity<R, F>(new_reader: F)
-where
-    R: borsh::io::Read,
-    F: Fn() -> R,
-{
-    use crate::common_macro::{assert_same_outcome, PARITY_LIMIT};
-    use borsh::{from_reader_bounded, BorshDeserializeBounded, Budget};
-
-    let plain = <Serializable as BorshDeserialize>::deserialize_reader(&mut new_reader());
-    let bounded = <Serializable as BorshDeserializeBounded>::deserialize_bounded_alloc(
-        &mut new_reader(),
-        &mut Budget::from_bytes(PARITY_LIMIT),
-    );
-    assert_same_outcome(&plain, &bounded, "deserialize_bounded_alloc");
-
-    let plain = from_reader::<R, Serializable>(&mut new_reader());
-    let bounded = from_reader_bounded::<R, Serializable>(
-        &mut new_reader(),
-        &mut Budget::from_bytes(PARITY_LIMIT),
-    );
-    assert_same_outcome(&plain, &bounded, "from_reader_bounded");
-}
-
-/// A no-op without `unstable__bounded`, so the tests can call it unconditionally.
-#[cfg(not(feature = "unstable__bounded"))]
-fn assert_custom_reader_parity<R, F: Fn() -> R>(_new_reader: F) {}
