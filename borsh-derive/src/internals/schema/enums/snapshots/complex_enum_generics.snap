@@ -1,6 +1,5 @@
 ---
 source: borsh-derive/src/internals/schema/enums/mod.rs
-assertion_line: 303
 expression: pretty_print_syn_str(&actual).unwrap()
 ---
 #[automatically_derived]
@@ -10,11 +9,11 @@ where
     W: borsh::BorshSchema,
 {
     fn declaration() -> borsh::schema::Declaration {
-        let params = borsh::__private::maybestd::vec![
-            < C as borsh::BorshSchema > ::declaration(), < W as borsh::BorshSchema >
-            ::declaration()
-        ];
-        format!(r#"{}<{}>"#, "A", params.join(", "))
+        borsh::__private::maybestd::format!(
+            r#"{}<{}>"#, "A", < [borsh::__private::maybestd::string::String] > ::join(&
+            [< C as borsh::BorshSchema > ::declaration(), < W as borsh::BorshSchema >
+            ::declaration()], ", ")
+        )
     }
     fn add_definitions_recursively(
         definitions: &mut borsh::__private::maybestd::collections::BTreeMap<
