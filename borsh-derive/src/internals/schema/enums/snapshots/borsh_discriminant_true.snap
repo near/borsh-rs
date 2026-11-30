@@ -2,6 +2,95 @@
 source: borsh-derive/src/internals/schema/enums/mod.rs
 expression: pretty_print_syn_str(&actual).unwrap()
 ---
+const _: () = {
+    trait __BorshTags {
+        const __BORSH_TAGS: &'static [::core::primitive::u8];
+    }
+    impl __BorshTags for X {
+        const __BORSH_TAGS: &'static [::core::primitive::u8] = &[
+            {
+                if (::core::convert::identity::<::core::primitive::isize>(0)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>(0)
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::A` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>(0)
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((20))
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((20))
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::B` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((20))
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::C` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((20) + 1 + 1)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<
+                        ::core::primitive::isize,
+                    >((20) + 1 + 1) as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::D` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((20) + 1 + 1)
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((10))
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((10))
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::E` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((10))
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::F` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                    as ::core::primitive::u8)
+            },
+        ];
+    }
+    let _ = <X as __BorshTags>::__BORSH_TAGS;
+};
 #[automatically_derived]
 impl borsh::BorshSchema for X {
     fn declaration() -> borsh::schema::Declaration {
@@ -52,16 +141,24 @@ impl borsh::BorshSchema for X {
         let definition = borsh::schema::Definition::Enum {
             tag_width: 1,
             variants: borsh::__private::maybestd::vec![
-                (u8::from(0) as i64, ::core::convert::Into::into("A"), < X__A as
-                borsh::BorshSchema > ::declaration()), (u8::from(20) as i64,
+                (u8::from((::core::convert::identity:: < ::core::primitive::isize > (0)
+                as ::core::primitive::u8)) as i64, ::core::convert::Into::into("A"), <
+                X__A as borsh::BorshSchema > ::declaration()),
+                (u8::from((::core::convert::identity:: < ::core::primitive::isize >
+                ((20)) as ::core::primitive::u8)) as i64,
                 ::core::convert::Into::into("B"), < X__B as borsh::BorshSchema >
-                ::declaration()), (u8::from(20 + 1) as i64,
+                ::declaration()), (u8::from((::core::convert::identity:: <
+                ::core::primitive::isize > ((20) + 1) as ::core::primitive::u8)) as i64,
                 ::core::convert::Into::into("C"), < X__C as borsh::BorshSchema >
-                ::declaration()), (u8::from(20 + 1 + 1) as i64,
-                ::core::convert::Into::into("D"), < X__D as borsh::BorshSchema >
-                ::declaration()), (u8::from(10) as i64, ::core::convert::Into::into("E"),
-                < X__E as borsh::BorshSchema > ::declaration()), (u8::from(10 + 1) as
-                i64, ::core::convert::Into::into("F"), < X__F as borsh::BorshSchema >
+                ::declaration()), (u8::from((::core::convert::identity:: <
+                ::core::primitive::isize > ((20) + 1 + 1) as ::core::primitive::u8)) as
+                i64, ::core::convert::Into::into("D"), < X__D as borsh::BorshSchema >
+                ::declaration()), (u8::from((::core::convert::identity:: <
+                ::core::primitive::isize > ((10)) as ::core::primitive::u8)) as i64,
+                ::core::convert::Into::into("E"), < X__E as borsh::BorshSchema >
+                ::declaration()), (u8::from((::core::convert::identity:: <
+                ::core::primitive::isize > ((10) + 1) as ::core::primitive::u8)) as i64,
+                ::core::convert::Into::into("F"), < X__F as borsh::BorshSchema >
                 ::declaration())
             ],
         };

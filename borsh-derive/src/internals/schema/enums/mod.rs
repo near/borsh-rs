@@ -141,7 +141,7 @@ pub fn process(input: &ItemEnum, cratename: Path) -> syn::Result<TokenStream2> {
     let mut where_clause = generics::default_where(where_clause);
     let mut generics_output = schema::GenericsOutput::new(&generics);
     let use_discriminant = item::contains_use_discriminant(input)?;
-    let discriminants = Discriminants::new(&input.variants);
+    let discriminants = Discriminants::new(input);
 
     // Generate functions that return the schema for variants.
     let mut variants_defs = vec![];
@@ -181,7 +181,9 @@ pub fn process(input: &ItemEnum, cratename: Path) -> syn::Result<TokenStream2> {
 
     let (predicates, declaration) = generics_output.result(&enum_name, &cratename);
     where_clause.predicates.extend(predicates);
+    let check_fit_in_u8 = discriminants.check_fit_in_u8(input, use_discriminant);
     Ok(quote! {
+        #check_fit_in_u8
         #[automatically_derived]
         impl #impl_generics #cratename::BorshSchema for #name #ty_generics #where_clause {
             fn declaration() -> #cratename::schema::Declaration {

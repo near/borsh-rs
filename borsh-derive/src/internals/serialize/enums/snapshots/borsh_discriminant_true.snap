@@ -2,6 +2,95 @@
 source: borsh-derive/src/internals/serialize/enums/mod.rs
 expression: pretty_print_syn_str(&actual).unwrap()
 ---
+const _: () = {
+    trait __BorshTags {
+        const __BORSH_TAGS: &'static [::core::primitive::u8];
+    }
+    impl __BorshTags for X {
+        const __BORSH_TAGS: &'static [::core::primitive::u8] = &[
+            {
+                if (::core::convert::identity::<::core::primitive::isize>(0)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>(0)
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::A` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>(0)
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((20))
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((20))
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::B` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((20))
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::C` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((20) + 1 + 1)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<
+                        ::core::primitive::isize,
+                    >((20) + 1 + 1) as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::D` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((20) + 1 + 1)
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((10))
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((10))
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::E` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((10))
+                    as ::core::primitive::u8)
+            },
+            {
+                if (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                    as ::core::primitive::i128) < 0
+                    || (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                        as ::core::primitive::i128) > 255
+                {
+                    ::core::panic!(
+                        "borsh: the discriminant of `X::F` doesn't fit in a u8 tag (0..=255)"
+                    );
+                }
+                (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                    as ::core::primitive::u8)
+            },
+        ];
+    }
+    let _ = <X as __BorshTags>::__BORSH_TAGS;
+};
 #[automatically_derived]
 impl borsh::ser::BorshSerialize for X {
     fn serialize<__W: borsh::io::Write>(
@@ -9,12 +98,30 @@ impl borsh::ser::BorshSerialize for X {
         writer: &mut __W,
     ) -> ::core::result::Result<(), borsh::io::Error> {
         let variant_idx: u8 = match self {
-            X::A => 0,
-            X::B => 20,
-            X::C => 20 + 1,
-            X::D => 20 + 1 + 1,
-            X::E => 10,
-            X::F => 10 + 1,
+            X::A => {
+                (::core::convert::identity::<::core::primitive::isize>(0)
+                    as ::core::primitive::u8)
+            }
+            X::B => {
+                (::core::convert::identity::<::core::primitive::isize>((20))
+                    as ::core::primitive::u8)
+            }
+            X::C => {
+                (::core::convert::identity::<::core::primitive::isize>((20) + 1)
+                    as ::core::primitive::u8)
+            }
+            X::D => {
+                (::core::convert::identity::<::core::primitive::isize>((20) + 1 + 1)
+                    as ::core::primitive::u8)
+            }
+            X::E => {
+                (::core::convert::identity::<::core::primitive::isize>((10))
+                    as ::core::primitive::u8)
+            }
+            X::F => {
+                (::core::convert::identity::<::core::primitive::isize>((10) + 1)
+                    as ::core::primitive::u8)
+            }
         };
         writer.write_all(&variant_idx.to_le_bytes())?;
         ::core::result::Result::Ok(())
