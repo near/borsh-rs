@@ -43,77 +43,21 @@ struct A {
 }
 ```
 
-```rust
-use borsh::{BorshDeserialize, BorshDeserializeBounded};
-
-#[derive(BorshDeserialize, BorshDeserializeBounded)]
-struct Both(Vec<u8>);
-
-#[derive(BorshDeserializeBounded)]
-struct A {
-    x: Both,
-}
-```
-
 ## Bounds
 
 Generally, `BorshDeserializeBounded` adds `borsh::de::BorshDeserializeBounded` bound to any
 type parameter found in item's fields and `core::default::Default` bound to any type parameter
 found in item's skipped fields.
 
-```rust
-use borsh::BorshDeserializeBounded;
-
-/// impl<U, V> borsh::de::BorshDeserializeBounded for A<U, V>
-/// where
-///     U: borsh::de::BorshDeserializeBounded,
-///     V: borsh::de::BorshDeserializeBounded,
-#[derive(BorshDeserializeBounded)]
-struct A<U, V> {
-    x: U,
-    y: V,
-}
-```
-
-```rust
-use borsh::BorshDeserializeBounded;
-
-/// impl<U, V> borsh::de::BorshDeserializeBounded for A<U, V>
-/// where
-///     U: borsh::de::BorshDeserializeBounded,
-///     V: core::default::Default,
-#[derive(BorshDeserializeBounded)]
-struct A<U, V> {
-    x: U,
-    #[borsh(skip)]
-    y: V,
-}
-```
-
 ## Attributes
 
-They work as described for [`BorshDeserialize`](macro@crate::BorshDeserialize); the
-differences are noted below. Multiple `#[borsh(...)]` attributes on the same item or field are
-merged.
+`crate`, `use_discriminant` and `skip` work as described for
+[`BorshDeserialize`](macro@crate::BorshDeserialize). Enums also get an
+[`EnumExtBounded`](crate::de::EnumExtBounded) implementation, which reads the same tags, and a
+skipped field's `Default::default()` value is not charged. Multiple `#[borsh(...)]` attributes
+on the same item or field are merged.
 
-### 1. `#[borsh(crate = "path::to::borsh")]` (item level attribute)
-
-The same as for `BorshDeserialize`.
-
-(example is not tested, as there's usually no `reexporter` crate during doc build)
-```rust,ignore
-use reexporter::borsh::BorshDeserializeBounded;
-
-#[derive(BorshDeserializeBounded)]
-#[borsh(crate = "reexporter::borsh")]
-struct B {
-    x: u64,
-    y: i32,
-    c: String,
-}
-```
-
-### 2. `#[borsh(init_bounded = ...)]` (item level attribute)
+### 1. `#[borsh(init_bounded = ...)]` (item level attribute)
 
 ###### syntax
 
@@ -180,39 +124,7 @@ impl A {
 }
 ```
 
-### 3. `borsh(use_discriminant=<bool>)` (item level attribute)
-
-The same as for `BorshDeserialize`: the derived [`EnumExtBounded`](crate::de::EnumExtBounded)
-implementation reads the same tags.
-
-```rust
-use borsh::BorshDeserializeBounded;
-
-#[derive(BorshDeserializeBounded)]
-#[borsh(use_discriminant = true)]
-enum B {
-    A,
-    B = 10,
-}
-```
-
-### 4. `#[borsh(skip)]` (field level attribute)
-
-The field gets `Default::default()`, whose allocations are not charged, and its type
-parameters get a `core::default::Default` bound instead of `borsh::de::BorshDeserializeBounded`.
-
-```rust
-use borsh::BorshDeserializeBounded;
-
-#[derive(BorshDeserializeBounded)]
-struct A {
-    x: u64,
-    #[borsh(skip)]
-    y: f32,
-}
-```
-
-### 5. `#[borsh(bound(deserialize_bounded = ...))]` (field level attribute)
+### 2. `#[borsh(bound(deserialize_bounded = ...))]` (field level attribute)
 
 ###### syntax
 
@@ -250,7 +162,7 @@ struct A<T, U> {
 }
 ```
 
-### 6. `#[borsh(deserialize_with_bounded = ...)]` (field level attribute)
+### 3. `#[borsh(deserialize_with_bounded = ...)]` (field level attribute)
 
 ###### syntax
 
@@ -356,29 +268,6 @@ mod blob_impl {
 #[derive(BorshDeserializeBounded)]
 struct B {
     #[borsh(skip, deserialize_with_bounded = "blob_impl::deserialize_bounded")]
-    x: Vec<u8>,
-}
-# fn main() {
-# }
-```
-
-```rust
-use borsh::BorshDeserializeBounded;
-
-mod blob_impl {
-    use borsh::{io, BorshDeserializeBounded, Budget};
-
-    pub fn deserialize_bounded<R: io::Read>(
-        reader: &mut R,
-        budget: &mut Budget,
-    ) -> io::Result<Vec<u8>> {
-        Vec::<u8>::deserialize_bounded_alloc(reader, budget)
-    }
-}
-
-#[derive(BorshDeserializeBounded)]
-struct B {
-    #[borsh(deserialize_with_bounded = "blob_impl::deserialize_bounded")]
     x: Vec<u8>,
 }
 # fn main() {
