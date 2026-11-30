@@ -100,6 +100,31 @@ fn test_recursion_limit_matches_plain_decoding() {
         both::<Vec<Vec<u8>>>(&nested, 1),
         [exceeded.clone(), exceeded.clone()]
     );
+    // Collections and pointers with their own bounded impls count like their plain twins.
+    {
+        use alloc::collections::{BTreeMap, LinkedList, VecDeque};
+
+        type Maps = BTreeMap<u8, BTreeMap<u8, u8>>;
+        let maps = to_vec(&Maps::from([(1, BTreeMap::from([(2, 3)]))])).unwrap();
+        assert_eq!(both::<Maps>(&maps, 2), [Ok(()), Ok(())]);
+        assert_eq!(both::<Maps>(&maps, 1), [exceeded.clone(), exceeded.clone()]);
+
+        type Lists = LinkedList<VecDeque<u8>>;
+        let lists = to_vec(&Lists::from([VecDeque::from([1])])).unwrap();
+        assert_eq!(both::<Lists>(&lists, 2), [Ok(()), Ok(())]);
+        assert_eq!(both::<Lists>(&lists, 1), [exceeded.clone(), exceeded.clone()]);
+
+        #[cfg(feature = "rc")]
+        {
+            type Pointers = alloc::rc::Rc<alloc::sync::Arc<u8>>;
+            let pointers = to_vec(&Pointers::new(alloc::sync::Arc::new(7))).unwrap();
+            assert_eq!(both::<Pointers>(&pointers, 2), [Ok(()), Ok(())]);
+            assert_eq!(
+                both::<Pointers>(&pointers, 1),
+                [exceeded.clone(), exceeded.clone()]
+            );
+        }
+    }
     let empty = to_vec(&Vec::<u64>::new()).unwrap();
     assert_eq!(both::<Vec<u64>>(&empty, 0), [Ok(()), Ok(())]);
     let numbers = to_vec(&vec![1u64]).unwrap();
