@@ -458,3 +458,27 @@ fn test_hand_written_recursion_with_nesting_level() {
         assert!(from_slice_with_recursion_limit::<HandChain<false>>(&tree_bytes(11), 10).is_ok());
     });
 }
+
+/// Decodes a `Tree` under a huge limit from inside its own `deserialize_reader`.
+#[derive(Clone, Debug)]
+struct RaisesLimit(Tree);
+
+impl BorshDeserialize for RaisesLimit {
+    fn deserialize_reader<R: borsh::io::Read>(reader: &mut R) -> borsh::io::Result<Self> {
+        borsh::de::with_recursion_limit(1_000_000, || Tree::deserialize_reader(reader))
+            .map(RaisesLimit)
+    }
+}
+
+#[test]
+fn test_nested_decode_cannot_raise_the_default_limit() {
+    on_small_stack(|| {
+        // Under a `Box`, the decode is already nested, so the inner limit is
+        // capped by the default one.
+        let mut data = tree_bytes(DEFAULT_RECURSION_LIMIT);
+        assert_recursion_limit_error(from_slice::<Box<RaisesLimit>>(&data));
+        data = tree_bytes(DEFAULT_RECURSION_LIMIT - 1);
+        let decoded = from_slice::<Box<RaisesLimit>>(&data).unwrap();
+        assert_eq!(decoded.0, from_slice::<Tree>(&data).unwrap());
+    });
+}

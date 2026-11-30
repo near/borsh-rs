@@ -1145,8 +1145,9 @@ pub fn from_reader_with_recursion_limit<R: Read, T: BorshDeserialize>(
 /// Levels already in use by an enclosing call still count towards `limit`.
 ///
 /// Inside another call that sets a limit (this function or one of the
-/// `*_with_recursion_limit` functions), the lower of the two limits applies:
-/// a nested call can tighten the limit, but not raise it.
+/// `*_with_recursion_limit` functions), or inside a value that is already being
+/// decoded (for example from a hand-written impl under a `Box`), the lower of
+/// the two limits applies: a nested call can tighten the limit, but not raise it.
 ///
 /// Only available with the `std` feature.
 /// # Example

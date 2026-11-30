@@ -103,9 +103,10 @@ mod imp {
     /// Runs `f` with the nesting limit set to `limit`, restoring the previous
     /// limit afterwards. Depth already in use by an enclosing call still counts.
     ///
-    /// Inside another `with_limit` call the lower of the two limits applies, so
-    /// an inner call can tighten the limit but not raise it. Outside of one,
-    /// `limit` replaces the default and may be higher than it.
+    /// Inside another `with_limit` call, or while a decode is already nested,
+    /// the lower of the two limits applies, so an inner call can tighten the
+    /// limit but not raise it. Otherwise `limit` replaces the default and may
+    /// be higher than it.
     pub(crate) fn with_limit<T>(limit: usize, f: impl FnOnce() -> Result<T>) -> Result<T> {
         struct Restore {
             limit: usize,
@@ -124,7 +125,7 @@ mod imp {
                 limit: state.limit.get(),
                 explicit: state.explicit.get(),
             };
-            state.limit.set(if prev.explicit {
+            state.limit.set(if prev.explicit || state.depth.get() > 0 {
                 prev.limit.min(limit)
             } else {
                 limit
