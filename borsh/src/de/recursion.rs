@@ -6,7 +6,8 @@
 //! `RecursionGuard` for the duration of its inner deserialization, so the
 //! number of live guards on a thread is the current nesting depth. Exceeding
 //! the limit returns an error. The limit counts levels, not stack bytes; see
-//! [`DEFAULT_RECURSION_LIMIT`].
+//! [`DEFAULT_RECURSION_LIMIT`]. Hand-written impls that recurse some other way
+//! enter a guard through [`with_nesting_level`](super::with_nesting_level).
 //!
 //! The counter is thread-local, so it needs `std`. Without `std` the guard is
 //! a no-op.
@@ -20,7 +21,9 @@
 /// it, such as a non-empty `String`, so a value at the limit can be accepted
 /// with an empty string in its innermost level and rejected with a non-empty
 /// one. Use `from_slice_with_recursion_limit`, `from_reader_with_recursion_limit`
-/// or `with_recursion_limit` to deserialize with a different limit.
+/// or `with_recursion_limit` to deserialize with a different limit. A
+/// hand-written impl that recurses without going through `Box<T>` or `Vec<T>`
+/// can count its own levels with [`with_nesting_level`](super::with_nesting_level).
 ///
 /// The limit counts levels, not bytes of stack. The stack used per level
 /// grows with the inline size of the value being built at that level, so a
