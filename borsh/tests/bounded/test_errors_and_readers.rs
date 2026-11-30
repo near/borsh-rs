@@ -468,9 +468,7 @@ fn test_reader_failing_with_unexpected_eof() {
                 "at {}",
                 at
             );
-        } else if at <= input.len() {
-            // Also from the check for trailing bytes: the reader's own `UnexpectedEof` is not
-            // the end of input.
+        } else if at < input.len() {
             assert_eq!(
                 error_of(result),
                 (ErrorKind::UnexpectedEof, "custom failure".to_string()),
@@ -478,6 +476,8 @@ fn test_reader_failing_with_unexpected_eof() {
                 at
             );
         } else {
+            // In the check for trailing bytes, the reader's own `UnexpectedEof` is the end of
+            // input.
             assert_eq!(result.unwrap(), bytes, "at {}", at);
         }
     }

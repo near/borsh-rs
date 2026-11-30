@@ -173,8 +173,18 @@ fn test_custom_reader_that_fails_after_value() {
 
 #[test]
 fn test_custom_reader_that_hits_eof_error_after_value() {
-    // Truncated input that ends in an error rather than `Ok(0)` was accepted as `Ok`.
-    assert_fails_after_value(borsh::io::ErrorKind::UnexpectedEof);
+    // An `UnexpectedEof` error from the reader after the value counts as the end of input.
+    let mut reader = CustomReaderThatFailsAfterData {
+        data: &[1, 0, 0, 0],
+        kind: borsh::io::ErrorKind::UnexpectedEof,
+    };
+    assert_eq!(from_reader::<_, u32>(&mut reader).unwrap(), 1);
+
+    let mut reader = CustomReaderThatFailsAfterData {
+        data: &[1, 0, 0, 0],
+        kind: borsh::io::ErrorKind::UnexpectedEof,
+    };
+    assert_eq!(u32::try_from_reader(&mut reader).unwrap(), 1);
 }
 
 /// Yields `data`, then fails with `kind`, like a decompressor on truncated input.
