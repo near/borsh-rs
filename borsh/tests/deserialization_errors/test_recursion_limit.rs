@@ -346,3 +346,73 @@ fn test_string_leaf_counts_one_level() {
         assert_recursion_limit_error(from_slice::<Named>(&full));
     });
 }
+
+#[test]
+fn test_nested_limit_cannot_raise_outer_limit() {
+    use borsh::de::with_recursion_limit;
+    on_small_stack(|| {
+        let data = tree_bytes(100);
+        assert_recursion_limit_error(with_recursion_limit(16, || {
+            from_slice_with_recursion_limit::<Tree>(&data, 1_000_000)
+        }));
+        assert_recursion_limit_error(with_recursion_limit(16, || {
+            with_recursion_limit(1_000_000, || from_slice::<Tree>(&data))
+        }));
+        // Up to the outer limit still decodes.
+        assert!(with_recursion_limit(16, || {
+            from_slice_with_recursion_limit::<Tree>(&tree_bytes(16), 1_000_000)
+        })
+        .is_ok());
+        // The outer limit is unchanged after the inner call returns.
+        with_recursion_limit(16, || {
+            let _ = from_slice_with_recursion_limit::<Tree>(&data, 1_000_000);
+            assert_recursion_limit_error(from_slice::<Tree>(&tree_bytes(17)));
+            from_slice::<Tree>(&tree_bytes(16))
+        })
+        .unwrap();
+    });
+}
+
+#[test]
+fn test_nested_limit_can_lower_outer_limit() {
+    use borsh::de::with_recursion_limit;
+    on_small_stack(|| {
+        with_recursion_limit(100, || {
+            assert_recursion_limit_error(from_slice_with_recursion_limit::<Tree>(
+                &tree_bytes(11),
+                10,
+            ));
+            assert!(from_slice_with_recursion_limit::<Tree>(&tree_bytes(10), 10).is_ok());
+            // The outer limit is back after the inner call returns.
+            from_slice::<Tree>(&tree_bytes(100))
+        })
+        .unwrap();
+    });
+}
+
+#[test]
+fn test_limit_above_default_outside_other_limits() {
+    use borsh::de::with_recursion_limit;
+    on_small_stack(|| {
+        let depth = 2 * DEFAULT_RECURSION_LIMIT;
+        let data = tree_bytes(depth);
+        // Outside any other limit, an explicit limit may exceed the default,
+        // and an equal limit nested inside it keeps it.
+        assert!(with_recursion_limit(depth, || from_slice::<Tree>(&data)).is_ok());
+        assert!(from_slice_with_recursion_limit::<Tree>(&data, depth).is_ok());
+        assert!(with_recursion_limit(depth, || {
+            from_slice_with_recursion_limit::<Tree>(&data, depth)
+        })
+        .is_ok());
+
+        // A panic inside a nested limit restores both limits.
+        let caught = std::panic::catch_unwind(|| {
+            with_recursion_limit(depth, || {
+                with_recursion_limit(10, || -> borsh::io::Result<()> { panic!("in decoding") })
+            })
+        });
+        assert!(caught.is_err());
+        assert_recursion_limit_error(from_slice::<Tree>(&tree_bytes(DEFAULT_RECURSION_LIMIT + 1)));
+        assert!(from_slice_with_recursion_limit::<Tree>(&data, depth).is_ok());
+    });
+}

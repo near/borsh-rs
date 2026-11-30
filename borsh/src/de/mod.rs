@@ -1100,7 +1100,8 @@ pub fn from_reader<R: Read, T: BorshDeserialize>(reader: &mut R) -> Result<T> {
 /// Behaves like [`from_slice`], which uses [`DEFAULT_RECURSION_LIMIT`]. See
 /// that constant for what counts as a level. Use this to accept data that
 /// legitimately nests deeper than the default, or to tighten the limit.
-/// A higher limit needs a correspondingly larger stack.
+/// A higher limit needs a correspondingly larger stack. Inside
+/// [`with_recursion_limit`] the lower of the two limits applies.
 ///
 /// Only available with the `std` feature: without it nesting depth is not
 /// tracked.
@@ -1139,8 +1140,13 @@ pub fn from_reader_with_recursion_limit<R: Read, T: BorshDeserialize>(
 ///
 /// Use this to change the limit for decoding that [`from_slice_with_recursion_limit`]
 /// and [`from_reader_with_recursion_limit`] don't cover, such as decoding one
-/// value from the front of a longer buffer with [`BorshDeserialize::deserialize`].
+/// value from the front of a longer buffer with [`BorshDeserialize::deserialize`],
+/// or bounded decoding (`with_recursion_limit(n, || from_slice_bounded(..))`).
 /// Levels already in use by an enclosing call still count towards `limit`.
+///
+/// Inside another call that sets a limit (this function or one of the
+/// `*_with_recursion_limit` functions), the lower of the two limits applies:
+/// a nested call can tighten the limit, but not raise it.
 ///
 /// Only available with the `std` feature.
 /// # Example
