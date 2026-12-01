@@ -144,6 +144,34 @@ fn test_zero_sized_elements_are_rejected_first() {
     assert_zst_rejected_first::<alloc::rc::Rc<[()]>>();
 }
 
+/// Elements that take memory but encode to zero bytes, through each wrapper that forwards
+/// `ENCODES_TO_ZERO_BYTES`, fail like plain decoding.
+#[test]
+fn test_zero_byte_elements_are_rejected_first() {
+    use alloc::borrow::Cow;
+    use alloc::boxed::Box;
+    use core::cell::RefCell;
+    use core::marker::PhantomData;
+    use core::ops::RangeFull;
+
+    assert_zst_rejected_first::<Vec<Box<()>>>();
+    assert_zst_rejected_first::<Vec<Box<[u8; 0]>>>();
+    assert_zst_rejected_first::<Vec<Box<RangeFull>>>();
+    assert_zst_rejected_first::<Vec<[Box<()>; 2]>>();
+    assert_zst_rejected_first::<Vec<(Box<()>, PhantomData<u8>)>>();
+    assert_zst_rejected_first::<Vec<Range<Box<()>>>>();
+    assert_zst_rejected_first::<Vec<RefCell<Box<()>>>>();
+    assert_zst_rejected_first::<Vec<Cow<'static, Box<()>>>>();
+    assert_zst_rejected_first::<BTreeMap<Box<()>, u8>>();
+    #[cfg(hash_collections)]
+    assert_zst_rejected_first::<HashMap<Box<()>, u8>>();
+    #[cfg(feature = "rc")]
+    {
+        assert_zst_rejected_first::<Vec<alloc::rc::Rc<()>>>();
+        assert_zst_rejected_first::<Vec<alloc::sync::Arc<()>>>();
+    }
+}
+
 #[test]
 fn test_zero_sized_map_values_are_allowed() {
     let input = to_vec(&vec![(1u8, ()), (2, ())]).unwrap();

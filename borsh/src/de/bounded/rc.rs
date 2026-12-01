@@ -11,6 +11,8 @@ impl<T: ?Sized> BorshDeserializeBounded for Rc<T>
 where
     Box<T>: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = super::zero_bytes::<Box<T>>();
+
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         let boxed = Box::<T>::deserialize_bounded_alloc(reader, budget)?;
         // `Rc::from` copies the value into a new block; the box's charge counts toward it.
@@ -24,6 +26,8 @@ impl<T: ?Sized> BorshDeserializeBounded for Arc<T>
 where
     Box<T>: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = super::zero_bytes::<Box<T>>();
+
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         let boxed = Box::<T>::deserialize_bounded_alloc(reader, budget)?;
         // `Arc::from` copies the value into a new block; the box's charge counts toward it.
