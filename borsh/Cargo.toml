@@ -67,4 +67,4 @@ rc = []
 de_strict_order = []
 # Opt into `BorshDeserializeBounded`, for decoding untrusted input with a memory limit.
 # Unstable: not covered by semver.
-unstable__bounded = []
+unstable__bounded = ["borsh-derive?/bounded"]

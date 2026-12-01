@@ -76,3 +76,4 @@ popd
 pushd borsh-derive
 ############################ borsh-derive group #########################
 cargo test --features schema
+cargo test --features schema,bounded

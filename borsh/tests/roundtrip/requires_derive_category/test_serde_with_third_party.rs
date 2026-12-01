@@ -56,11 +56,22 @@ mod third_party_impl {
 struct A<K, V> {
     #[borsh(
         deserialize_with = "third_party_impl::deserialize_third_party",
-        deserialize_with_bounded = "third_party_impl::deserialize_third_party_bounded",
-        serialize_with = "third_party_impl::serialize_third_party",
-        bound(
-            deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize",
-            deserialize_bounded = "K: borsh::de::BorshDeserializeBounded + Ord, V: borsh::de::BorshDeserializeBounded",
+        serialize_with = "third_party_impl::serialize_third_party"
+    )]
+    #[cfg_attr(
+        not(feature = "unstable__bounded"),
+        borsh(bound(
+            deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize"
+        ))
+    )]
+    #[cfg_attr(
+        feature = "unstable__bounded",
+        borsh(
+            deserialize_with_bounded = "third_party_impl::deserialize_third_party_bounded",
+            bound(
+                deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize",
+                deserialize_bounded = "K: borsh::de::BorshDeserializeBounded + Ord, V: borsh::de::BorshDeserializeBounded",
+            )
         )
     )]
     x: ThirdParty<K, V>,
@@ -76,11 +87,22 @@ enum C<K, V> {
         u64,
         #[borsh(
             deserialize_with = "third_party_impl::deserialize_third_party",
-            deserialize_with_bounded = "third_party_impl::deserialize_third_party_bounded",
-            serialize_with = "third_party_impl::serialize_third_party",
-            bound(
-                deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize",
-                deserialize_bounded = "K: borsh::de::BorshDeserializeBounded + Ord, V: borsh::de::BorshDeserializeBounded",
+            serialize_with = "third_party_impl::serialize_third_party"
+        )]
+        #[cfg_attr(
+            not(feature = "unstable__bounded"),
+            borsh(bound(
+                deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize"
+            ))
+        )]
+        #[cfg_attr(
+            feature = "unstable__bounded",
+            borsh(
+                deserialize_with_bounded = "third_party_impl::deserialize_third_party_bounded",
+                bound(
+                    deserialize = "K: borsh::de::BorshDeserialize + Ord, V: borsh::de::BorshDeserialize",
+                    deserialize_bounded = "K: borsh::de::BorshDeserializeBounded + Ord, V: borsh::de::BorshDeserializeBounded",
+                )
             )
         )]
         ThirdParty<K, V>,

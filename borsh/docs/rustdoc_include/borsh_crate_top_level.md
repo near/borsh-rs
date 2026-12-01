@@ -31,6 +31,7 @@
   Gates `BorshDeserializeBounded` trait and the `from_slice_bounded`/`from_reader_bounded`
   functions, which decode untrusted input with a memory limit.
   Its derive macro requires **derive** to be enabled too.
+  Without it, the derives reject the bounded `#[borsh(...)]` keys.
 * **rc** -
   Gates implementation of [BorshSerialize] and [BorshDeserialize]
   for [`Rc<T>`](std::rc::Rc)/[`Arc<T>`](std::sync::Arc) respectively.

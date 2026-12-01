@@ -87,6 +87,7 @@ pub fn borsh_deserialize(input: TokenStream) -> TokenStream {
 }
 
 /// See the `BorshDeserializeBounded` derive documentation in the `borsh` crate.
+#[cfg(feature = "bounded")]
 #[proc_macro_derive(BorshDeserializeBounded, attributes(borsh))]
 pub fn borsh_deserialize_bounded(input: TokenStream) -> TokenStream {
     let cratename = match check_attrs_get_cratename(&input) {

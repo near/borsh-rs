@@ -80,3 +80,122 @@ impl<'a> PartialEq<Symbol> for &'a Path {
 fn collect_borsh_attributes(attrs: &[Attribute]) -> Vec<&Attribute> {
     attrs.iter().filter(|attr| attr.path() == BORSH).collect()
 }
+
+/// Without the `bounded` feature, nothing reads these keys.
+#[cfg(not(feature = "bounded"))]
+fn reject_bounded_keys(input: &syn::DeriveInput) -> syn::Result<()> {
+    fn error(tokens: impl quote::ToTokens, key: Symbol) -> syn::Error {
+        syn::Error::new_spanned(
+            tokens,
+            format!(
+                "`{}` needs the `unstable__bounded` feature of `borsh`",
+                key.0
+            ),
+        )
+    }
+    if let Some(path) = item::contains_initialize_bounded_with(&input.attrs)? {
+        return Err(error(path, INIT_BOUNDED));
+    }
+    let fields: Vec<&syn::Field> = match &input.data {
+        syn::Data::Struct(data) => data.fields.iter().collect(),
+        syn::Data::Enum(data) => data.variants.iter().flat_map(|v| v.fields.iter()).collect(),
+        syn::Data::Union(_) => vec![],
+    };
+    for field in fields {
+        // The derive reports malformed attributes, in its usual order.
+        let Ok(parsed) = field::Attributes::parse(&field.attrs) else {
+            continue;
+        };
+        if let Some(path) = parsed.deserialize_with_bounded {
+            return Err(error(path, DESERIALIZE_WITH_BOUNDED));
+        }
+        if parsed.bounds.and_then(|b| b.deserialize_bounded).is_some() {
+            return Err(error(field, DESERIALIZE_BOUNDED));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(test, not(feature = "bounded")))]
+mod tests {
+    use quote::quote;
+
+    use super::item::check_attributes;
+
+    fn check(input: proc_macro2::TokenStream) -> Result<(), String> {
+        let input = syn::parse2(input).unwrap();
+        check_attributes(&input).map_err(|err| err.to_string())
+    }
+
+    #[test]
+    fn rejects_init_bounded() {
+        let err = check(quote! {
+            #[borsh(init = init)]
+            #[borsh(init_bounded = init_bounded)]
+            struct A {
+                x: u64,
+            }
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "`init_bounded` needs the `unstable__bounded` feature of `borsh`"
+        );
+    }
+
+    #[test]
+    fn rejects_deserialize_with_bounded() {
+        let err = check(quote! {
+            struct A {
+                #[borsh(deserialize_with = "f", deserialize_with_bounded = "f_bounded")]
+                x: u64,
+            }
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "`deserialize_with_bounded` needs the `unstable__bounded` feature of `borsh`"
+        );
+    }
+
+    #[test]
+    fn rejects_deserialize_bounded_on_variant_field() {
+        let err = check(quote! {
+            enum A<T> {
+                B,
+                C(u64, #[borsh(bound(deserialize = "", deserialize_bounded = ""))] T),
+            }
+        })
+        .unwrap_err();
+        assert_eq!(
+            err,
+            "`deserialize_bounded` needs the `unstable__bounded` feature of `borsh`"
+        );
+    }
+
+    #[test]
+    fn accepts_plain_keys() {
+        check(quote! {
+            #[borsh(init = init, crate = "borsh")]
+            enum A<T> {
+                B {
+                    #[borsh(skip, bound(deserialize = ""))]
+                    x: T,
+                },
+                C(#[borsh(deserialize_with = "f", serialize_with = "g")] u64),
+            }
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn leaves_malformed_field_attrs_to_the_derive() {
+        check(quote! {
+            #[borsh(use_discriminant = 1)]
+            enum A {
+                B(#[borsh(nope)] u64),
+            }
+        })
+        .unwrap();
+    }
+}

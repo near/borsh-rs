@@ -11,6 +11,7 @@ pub fn process(input: &ItemStruct, cratename: Path) -> syn::Result<TokenStream2>
     process_flavor(input, cratename, Flavor::Plain)
 }
 
+#[cfg_attr(not(feature = "bounded"), allow(dead_code))]
 pub fn process_bounded(input: &ItemStruct, cratename: Path) -> syn::Result<TokenStream2> {
     process_flavor(input, cratename, Flavor::Bounded)
 }

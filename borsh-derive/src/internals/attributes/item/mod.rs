@@ -50,6 +50,8 @@ pub fn check_attributes(derive_input: &DeriveInput) -> Result<(), Error> {
             Ok(())
         })?;
     }
+    #[cfg(not(feature = "bounded"))]
+    super::reject_bounded_keys(derive_input)?;
     Ok(())
 }
 
@@ -494,6 +496,7 @@ mod tests {
         .unwrap();
         let item_enum = syn::parse2::<ItemEnum>(derive_input.to_token_stream()).unwrap();
 
+        #[cfg(feature = "bounded")]
         assert!(check_attributes(&derive_input).is_ok());
         assert!(contains_use_discriminant(&item_enum).unwrap());
         let path = |path: Option<Path>| path.unwrap().to_token_stream().to_string();
