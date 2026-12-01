@@ -334,6 +334,24 @@ mod tests {
     }
 
     #[test]
+    fn plain_rejects_init_bounded_alone() {
+        let item_struct: ItemStruct = syn::parse2(quote! {
+            #[borsh(init_bounded=initialization_bounded)]
+            struct A {
+                x: u64,
+            }
+        })
+        .unwrap();
+
+        process_bounded(&item_struct, default_cratename()).unwrap();
+        let err = match process(&item_struct, default_cratename()) {
+            Ok(..) => unreachable!("expecting error here"),
+            Err(err) => err,
+        };
+        local_insta_assert_debug_snapshot!(err);
+    }
+
+    #[test]
     fn bounded_rejects_deserialize_with_alone() {
         let item_struct: ItemStruct = syn::parse2(quote! {
             struct A<K, V> {

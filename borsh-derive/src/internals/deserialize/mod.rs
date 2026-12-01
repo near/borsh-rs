@@ -22,6 +22,31 @@ enum Flavor {
 }
 
 impl Flavor {
+    /// Errors if only `other` is set, since this flavor would skip that hook.
+    fn own_or_reject<T: ToTokens>(
+        self,
+        own: Option<T>,
+        other: Option<T>,
+        own_key: Symbol,
+        other_key: Symbol,
+    ) -> syn::Result<Option<T>> {
+        match (own, other) {
+            (None, Some(other)) => Err(syn::Error::new_spanned(
+                other,
+                format!(
+                    "`{}` has no {} counterpart; add `{}`",
+                    other_key.0,
+                    match self {
+                        Flavor::Plain => "plain",
+                        Flavor::Bounded => "bounded",
+                    },
+                    own_key.1
+                ),
+            )),
+            (own, _) => Ok(own),
+        }
+    }
+
     fn bound_type(self) -> BoundType {
         match self {
             Flavor::Plain => BoundType::Deserialize,
@@ -59,25 +84,23 @@ impl Flavor {
 
     fn field_fn(self, parsed: &field::Attributes) -> syn::Result<Option<ExprPath>> {
         match self {
+            // `deserialize_with_bounded` alone stands in for the field's plain impl.
             Flavor::Plain => Ok(parsed.deserialize_with.clone()),
-            Flavor::Bounded => bounded_or_reject(
+            Flavor::Bounded => self.own_or_reject(
                 parsed.deserialize_with_bounded.clone(),
                 parsed.deserialize_with.clone(),
-                DESERIALIZE_WITH,
                 DESERIALIZE_WITH_BOUNDED,
+                DESERIALIZE_WITH,
             ),
         }
     }
 
     fn init_fn(self, attrs: &[Attribute]) -> syn::Result<Option<Path>> {
+        let plain = item::contains_initialize_with(attrs)?;
+        let bounded = item::contains_initialize_bounded_with(attrs)?;
         match self {
-            Flavor::Plain => item::contains_initialize_with(attrs),
-            Flavor::Bounded => bounded_or_reject(
-                item::contains_initialize_bounded_with(attrs)?,
-                item::contains_initialize_with(attrs)?,
-                INIT,
-                INIT_BOUNDED,
-            ),
+            Flavor::Plain => self.own_or_reject(plain, bounded, INIT, INIT_BOUNDED),
+            Flavor::Bounded => self.own_or_reject(bounded, plain, INIT_BOUNDED, INIT),
         }
     }
 
@@ -88,25 +111,6 @@ impl Flavor {
             Flavor::Plain => quote! { return_value.#method(); },
             Flavor::Bounded => quote! { return_value.#method(#budget)?; },
         }))
-    }
-}
-
-/// A plain-only item would be decoded or run without the limit.
-fn bounded_or_reject<T: ToTokens>(
-    bounded: Option<T>,
-    plain: Option<T>,
-    plain_key: Symbol,
-    bounded_key: Symbol,
-) -> syn::Result<Option<T>> {
-    match (bounded, plain) {
-        (None, Some(plain)) => Err(syn::Error::new_spanned(
-            plain,
-            format!(
-                "`{}` has no bounded counterpart; add `{}`",
-                plain_key.0, bounded_key.1
-            ),
-        )),
-        (bounded, _) => Ok(bounded),
     }
 }
 

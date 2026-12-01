@@ -124,7 +124,8 @@ fn process_variant(
 #[cfg(test)]
 mod tests {
     use crate::internals::test_helpers::{
-        default_cratename, local_insta_assert_snapshot, pretty_print_bounded, pretty_print_syn_str,
+        default_cratename, local_insta_assert_debug_snapshot, local_insta_assert_snapshot,
+        pretty_print_bounded, pretty_print_syn_str,
     };
 
     use super::*;
@@ -380,5 +381,24 @@ mod tests {
         local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
         let bounded = process_bounded(&item_enum, default_cratename()).unwrap();
         local_insta_assert_snapshot!("bounded_borsh_init_func", pretty_print_bounded(&bounded));
+    }
+
+    #[test]
+    fn plain_rejects_init_bounded_alone() {
+        let item_enum: ItemEnum = syn::parse2(quote! {
+            #[borsh(init_bounded = initialization_bounded)]
+            enum A {
+                B,
+                C(u64),
+            }
+        })
+        .unwrap();
+
+        process_bounded(&item_enum, default_cratename()).unwrap();
+        let err = match process(&item_enum, default_cratename()) {
+            Ok(..) => unreachable!("expecting error here"),
+            Err(err) => err,
+        };
+        local_insta_assert_debug_snapshot!(err);
     }
 }

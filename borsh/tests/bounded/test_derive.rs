@@ -343,8 +343,8 @@ fn test_derived_init_bounded_runs_once_and_charges() {
     assert_charge(&input, &expected, 12 + 12, 12, 11);
 }
 
-/// `BorshDeserialize` ignores `init_bounded`.
-#[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
+/// Without `BorshDeserialize`, `init_bounded` may stand alone.
+#[derive(BorshSerialize, BorshDeserializeBounded, PartialEq, Debug)]
 #[borsh(init_bounded = init_bounded)]
 struct OnlyInitBounded {
     value: u8,
@@ -361,13 +361,12 @@ impl OnlyInitBounded {
 
 #[test]
 fn test_derived_init_bounded_alone() {
-    let decoded = |init_calls| OnlyInitBounded {
-        value: 7,
-        init_calls,
-    };
-    assert_eq!(from_slice::<OnlyInitBounded>(&[7]).unwrap(), decoded(0));
     let bounded = from_slice_bounded::<OnlyInitBounded>(&[7], &mut Budget::from_bytes(2));
-    assert_eq!(bounded.unwrap(), decoded(1));
+    let expected = OnlyInitBounded {
+        value: 7,
+        init_calls: 1,
+    };
+    assert_eq!(bounded.unwrap(), expected);
 }
 
 /// Has a plain impl and no bounded one.

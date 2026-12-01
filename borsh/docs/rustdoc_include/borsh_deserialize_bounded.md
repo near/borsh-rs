@@ -108,7 +108,7 @@ assert!(borsh::from_slice_bounded::<Name>(&input, &mut Budget::from_bytes(limit 
 ```
 
 `init` alone is rejected by this derive, since its allocations would not be charged.
-`init_bounded` alone is allowed, and `BorshDeserialize` ignores it.
+`init_bounded` alone is rejected by `#[derive(BorshDeserialize)]`, since the two derives could decode different values.
 
 ```rust,compile_fail
 use borsh::BorshDeserializeBounded;
