@@ -67,8 +67,15 @@ pub mod io {
 pub mod __private {
     // NOTE: forwarding `ENCODES_TO_ZERO_BYTES` through a `const fn` call, instead of reading
     // the inner constant directly, defers the read until the constant is evaluated. Then
-    // `N == 0 || ...` and `... && ...` short-circuit, and a recursive type such as
-    // `struct A([Box<A>; 0], u8)` doesn't make the constant cyclic.
+    // `N == 0 || ...` and `... && ...` short-circuit. A recursive type with finite values
+    // recurses through a type that doesn't forward the constant (`Option`, `Vec`, an enum) or
+    // through an empty array, such as `struct A([Box<A>; 0], u8)`, so its constant isn't cyclic.
+    //
+    // A type that always contains itself, such as `struct B(Box<B>, u8)`, has no finite
+    // encoding, and its constant can be cyclic: a collection of it then fails to build with
+    // E0391 where the collection is (de)serialized. Derived structs read fields in declaration
+    // order and stop at the first one that encodes bytes, so `struct C(u8, Box<C>)` does
+    // build, but a collection of it can only be empty.
 
     /// `<T as BorshDeserialize>::ENCODES_TO_ZERO_BYTES`, read lazily
     pub const fn encodes_to_zero_bytes_de<T: crate::BorshDeserialize>() -> bool {

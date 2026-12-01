@@ -12,8 +12,10 @@ use super::attributes::{field, BoundType};
 /// - a field with `serialize_with`/`deserialize_with` is opaque, so it is assumed to encode
 ///   at least one byte.
 ///
-/// The constants of fields are read through a `const fn`, so that a recursive type
-/// doesn't make the constant cyclic (see `borsh::__private::encodes_to_zero_bytes_de`).
+/// The constants of fields are read through a `const fn` and joined with `&&`, in declaration
+/// order, so the read stops at the first field that encodes bytes. That keeps the constants of
+/// recursive types with finite values from being cyclic; a type with no finite encoding, such as
+/// `struct A(Box<A>, u8)`, can still be (see `borsh::__private::encodes_to_zero_bytes_de`).
 ///
 /// Field types are not pasted into the constant: the `const fn` infers each one from an
 /// accessor of the field, `|s: &Self| addr_of!(s.field)`; a raw pointer, because a reference

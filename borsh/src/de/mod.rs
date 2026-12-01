@@ -92,10 +92,13 @@ pub trait BorshDeserialize: Sized {
     /// manual impls unchanged. Types that wrap another value transparently (such as `Box<T>`)
     /// forward the inner type's answer.
     ///
-    /// A type that contains itself only through such wrappers, with nothing in between that
-    /// always encodes bytes (for example `struct A(Box<A>)`), has no finite value, and its
-    /// constant is cyclic: serializing or deserializing a collection of it doesn't compile.
-    /// Such a collection could only ever be empty.
+    /// A type that always contains itself through such wrappers (for example
+    /// `struct A(Box<A>, u8)`) has no finite encoding, and a collection of it could only ever
+    /// be empty. Its constant may be cyclic: then (de)serializing a collection of it fails to
+    /// build with E0391 ("cycle detected ... `ENCODES_TO_ZERO_BYTES`"). Derived structs read
+    /// their fields in declaration order and stop at the first one that encodes bytes, so
+    /// whether the cycle shows up depends on field order. A recursive type with finite values
+    /// recurses through `Option`, `Vec`, an enum or similar, which end the read.
     #[doc(hidden)]
     const ENCODES_TO_ZERO_BYTES: bool = false;
 }
@@ -998,7 +1001,7 @@ pub mod rc {
     where
         Box<T>: BorshDeserialize,
     {
-        const ENCODES_TO_ZERO_BYTES: bool = crate::__private::encodes_to_zero_bytes_de::<Box<T>>();
+        const ENCODES_TO_ZERO_BYTES: bool = super::zero_bytes::<Box<T>>();
 
         fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
             Ok(Box::<T>::deserialize_reader(reader)?.into())
@@ -1014,7 +1017,7 @@ pub mod rc {
     where
         Box<T>: BorshDeserialize,
     {
-        const ENCODES_TO_ZERO_BYTES: bool = crate::__private::encodes_to_zero_bytes_de::<Box<T>>();
+        const ENCODES_TO_ZERO_BYTES: bool = super::zero_bytes::<Box<T>>();
 
         fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
             Ok(Box::<T>::deserialize_reader(reader)?.into())

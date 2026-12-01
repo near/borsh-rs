@@ -266,6 +266,14 @@ mod rc {
             assert_sequences_rejected(|| Packet(Rc::new(())));
             assert_sequences_rejected(|| MarkerPacket(Rc::new(()), PhantomData));
         }
+
+        #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+        struct RcNode(Rc<Option<RcNode>>, u8);
+
+        #[test]
+        fn test_recursive_through_rc_with_finite_values() {
+            assert_roundtrip(vec![RcNode(Rc::new(Some(RcNode(Rc::new(None), 2))), 1)]);
+        }
     }
 }
 
@@ -406,6 +414,45 @@ mod derived {
             MutualA(Box::new(MutualB([], 8))),
         ]);
         assert_roundtrip(vec![MutualB([], 7)]);
+    }
+
+    // recursive types with finite values go through a type that doesn't forward
+    // `ENCODES_TO_ZERO_BYTES` (`Option`, `Vec`, an enum), so their constants aren't cyclic,
+    // whatever the field order
+
+    #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    struct OptionNode(Option<Box<OptionNode>>, u8);
+
+    #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    struct BoxedOptionNode(Box<Option<BoxedOptionNode>>, u8);
+
+    #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    struct Tree(Vec<Tree>);
+
+    #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    struct BoxedSliceTree(Box<[BoxedSliceTree]>);
+
+    #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    enum List {
+        Nil,
+        Cons(Box<List>, u8),
+    }
+
+    #[test]
+    fn test_derived_recursive_with_finite_values() {
+        assert_roundtrip(vec![
+            OptionNode(Some(Box::new(OptionNode(None, 2))), 1),
+            OptionNode(None, 3),
+        ]);
+        assert_roundtrip(vec![BoxedOptionNode(
+            Box::new(Some(BoxedOptionNode(Box::new(None), 2))),
+            1,
+        )]);
+        assert_roundtrip(vec![Tree(vec![Tree(vec![])]), Tree(vec![])]);
+        assert_roundtrip(vec![BoxedSliceTree(Box::new([BoxedSliceTree(Box::new(
+            [],
+        ))]))]);
+        assert_roundtrip(vec![List::Cons(Box::new(List::Nil), 1), List::Nil]);
     }
 
     // a const expression in a field type must resolve as the user wrote it: `$n` is the
