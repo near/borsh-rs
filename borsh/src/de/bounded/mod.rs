@@ -14,7 +14,7 @@ use crate::__private::maybestd::{
     string::{String, ToString},
     vec::Vec,
 };
-use crate::error::check_zst;
+use crate::error::check_zst_bounded;
 use crate::io::{Error, ErrorKind, Read, Result};
 
 use super::{ArrayDropGuard, BorshDeserialize, ERROR_NOT_ALL_BYTES_READ};
@@ -62,6 +62,11 @@ pub trait BorshDeserializeBounded: Sized {
         let _ = reader;
         Ok(None)
     }
+
+    /// Whether deserializing this type always consumes zero bytes of input, as in
+    /// [`BorshDeserialize`](crate::BorshDeserialize). Collections reject such element types.
+    #[doc(hidden)]
+    const ENCODES_TO_ZERO_BYTES: bool = false;
 }
 
 /// Bounded counterpart of [`EnumExt`](crate::de::EnumExt). Implemented for enums by
@@ -78,6 +83,12 @@ pub trait EnumExtBounded: BorshDeserializeBounded {
     ) -> Result<Self>;
 }
 
+/// `<T as BorshDeserializeBounded>::ENCODES_TO_ZERO_BYTES`, read lazily like
+/// [`encodes_to_zero_bytes_de`](crate::__private::encodes_to_zero_bytes_de).
+const fn zero_bytes<T: BorshDeserializeBounded>() -> bool {
+    T::ENCODES_TO_ZERO_BYTES
+}
+
 /// Charges `kept(n)`, the bytes the collection keeps, before reading any element.
 fn decode_seq<T, R>(
     reader: &mut R,
@@ -88,7 +99,7 @@ where
     T: BorshDeserializeBounded,
     R: Read,
 {
-    check_zst::<T>()?;
+    check_zst_bounded::<T>()?;
 
     let len = u32::deserialize_bounded_alloc(reader, budget)?;
     if len == 0 {
@@ -134,6 +145,9 @@ macro_rules! impl_bounded_via_plain {
     ($($type:ty),+ $(,)?) => {
         $(
             impl $crate::de::BorshDeserializeBounded for $type {
+                const ENCODES_TO_ZERO_BYTES: bool =
+                    <$type as $crate::de::BorshDeserialize>::ENCODES_TO_ZERO_BYTES;
+
                 #[inline]
                 fn deserialize_bounded_alloc<R: $crate::io::Read>(
                     reader: &mut R,
@@ -272,6 +286,8 @@ where
     T: ToOwned + ?Sized,
     T::Owned: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T::Owned>();
+
     #[inline]
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         Ok(Cow::Owned(
@@ -324,7 +340,7 @@ where
 {
     #[inline]
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
-        check_zst::<K>()?;
+        check_zst_bounded::<K>()?;
         let vec = decode_seq::<(K, V), _>(reader, budget, size::btree::<K, V>)?;
 
         #[cfg(feature = "de_strict_order")]
@@ -340,6 +356,8 @@ where
     T: ToOwned<Owned = U> + ?Sized,
     T::Owned: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = <U as BorshDeserializeBounded>::ENCODES_TO_ZERO_BYTES;
+
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         // Charge first so recursion pays as it goes. On stable Rust only sized types have thin
         // pointers; an unsized `T` reuses the buffer `T::Owned` charged.
@@ -354,6 +372,8 @@ impl<T, const N: usize> BorshDeserializeBounded for [T; N]
 where
     T: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = N == 0 || zero_bytes::<T>();
+
     #[inline]
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         if let Some(arr) = T::array_from_reader_uncharged(reader)? {
@@ -377,6 +397,8 @@ macro_rules! impl_tuple {
       impl<$($name),+> BorshDeserializeBounded for ($($name,)+)
       where $($name: BorshDeserializeBounded,)+
       {
+        const ENCODES_TO_ZERO_BYTES: bool = $(zero_bytes::<$name>())&&+;
+
         #[inline]
         fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
 
@@ -410,6 +432,8 @@ impl_tuple!(T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 T13 T14 T15 T16 T17 T18 T1
 macro_rules! impl_range {
     ($type:ident, $make:expr, $($side:ident),*) => {
         impl<T: BorshDeserializeBounded> BorshDeserializeBounded for core::ops::$type<T> {
+            const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T>();
+
             #[inline]
             fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
                 let ($($side,)*) = <_>::deserialize_bounded_alloc(reader, budget)?;
@@ -426,6 +450,8 @@ impl_range!(RangeTo, ..end, end);
 impl_range!(RangeToInclusive, ..=end, end);
 
 impl<T: ?Sized> BorshDeserializeBounded for PhantomData<T> {
+    const ENCODES_TO_ZERO_BYTES: bool = true;
+
     fn deserialize_bounded_alloc<R: Read>(_: &mut R, _: &mut Budget) -> Result<Self> {
         Ok(PhantomData)
     }
@@ -435,6 +461,8 @@ impl<T> BorshDeserializeBounded for core::cell::Cell<T>
 where
     T: BorshDeserializeBounded + Copy,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T>();
+
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         <T as BorshDeserializeBounded>::deserialize_bounded_alloc(reader, budget)
             .map(core::cell::Cell::new)
@@ -445,6 +473,8 @@ impl<T> BorshDeserializeBounded for core::cell::RefCell<T>
 where
     T: BorshDeserializeBounded,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T>();
+
     fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
         <T as BorshDeserializeBounded>::deserialize_bounded_alloc(reader, budget)
             .map(core::cell::RefCell::new)

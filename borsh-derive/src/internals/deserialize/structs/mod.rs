@@ -3,8 +3,9 @@ use quote::quote;
 use syn::{Fields, ItemStruct, Path};
 
 use crate::internals::{
+    attributes::BoundType,
     deserialize::{self, Flavor},
-    generics,
+    generics, zero_bytes,
 };
 
 pub fn process(input: &ItemStruct, cratename: Path) -> syn::Result<TokenStream2> {
@@ -52,6 +53,8 @@ fn process_flavor(
         }
     };
     generics_output.extend(&mut where_clause, &cratename);
+    let encodes_to_zero_bytes =
+        zero_bytes::encodes_to_zero_bytes_const(&input.fields, &cratename, BoundType::Deserialize)?;
 
     let body = match flavor.init_call(&input.attrs)? {
         Some(init) => quote! {
@@ -66,6 +69,8 @@ fn process_flavor(
         Flavor::Plain => Ok(quote! {
             #[automatically_derived]
             impl #impl_generics #cratename::de::BorshDeserialize for #name #ty_generics #where_clause {
+                #encodes_to_zero_bytes
+
                 fn deserialize_reader<__R: #cratename::io::Read>(reader: &mut __R) -> ::core::result::Result<Self, #cratename::io::Error> {
                     #body
                 }
@@ -370,5 +375,55 @@ mod tests {
             Err(err) => err,
         };
         local_insta_assert_debug_snapshot!(err);
+    }
+
+    #[test]
+    fn zero_bytes_unit_struct() {
+        let item_struct: ItemStruct = syn::parse2(quote! {
+            struct A;
+        })
+        .unwrap();
+
+        let actual = process(&item_struct, default_cratename()).unwrap();
+        local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
+    }
+
+    #[test]
+    fn zero_bytes_all_fields_skipped() {
+        let item_struct: ItemStruct = syn::parse2(quote! {
+            struct A {
+                #[borsh(skip)]
+                x: u64,
+            }
+        })
+        .unwrap();
+
+        let actual = process(&item_struct, default_cratename()).unwrap();
+        local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
+    }
+
+    #[test]
+    fn zero_bytes_recursive_through_empty_array() {
+        let item_struct: ItemStruct = syn::parse2(quote! {
+            struct A {
+                x: Box<()>,
+                y: [Box<A>; 0],
+            }
+        })
+        .unwrap();
+
+        let actual = process(&item_struct, default_cratename()).unwrap();
+        local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
+    }
+
+    #[test]
+    fn zero_bytes_recursive_through_self() {
+        let item_struct: ItemStruct = syn::parse2(quote! {
+            struct A(Box<()>, Option<Box<Self>>);
+        })
+        .unwrap();
+
+        let actual = process(&item_struct, default_cratename()).unwrap();
+        local_insta_assert_snapshot!(pretty_print_syn_str(&actual).unwrap());
     }
 }

@@ -69,6 +69,43 @@ pub mod io {
 
 #[doc(hidden)]
 pub mod __private {
+    // NOTE: forwarding `ENCODES_TO_ZERO_BYTES` through a `const fn` call, instead of reading
+    // the inner constant directly, defers the read until the constant is evaluated. Then
+    // `N == 0 || ...` and `... && ...` short-circuit. A recursive type with finite values
+    // recurses through a type that doesn't forward the constant (`Option`, `Vec`, an enum) or
+    // through an empty array, such as `struct A([Box<A>; 0], u8)`, so its constant isn't cyclic.
+    //
+    // A type that always contains itself, such as `struct B(Box<B>, u8)`, has no finite
+    // encoding, and its constant can be cyclic: a collection of it then fails to build with
+    // E0391 where the collection is (de)serialized. Derived structs read fields in declaration
+    // order and stop at the first one that encodes bytes, so `struct C(u8, Box<C>)` does
+    // build, but a collection of it can only be empty.
+
+    /// `<T as BorshDeserialize>::ENCODES_TO_ZERO_BYTES`, read lazily
+    pub const fn encodes_to_zero_bytes_de<T: crate::BorshDeserialize>() -> bool {
+        T::ENCODES_TO_ZERO_BYTES
+    }
+
+    /// `<T as BorshSerialize>::ENCODES_TO_ZERO_BYTES`, read lazily
+    pub const fn encodes_to_zero_bytes_ser<T: crate::BorshSerialize + ?Sized>() -> bool {
+        T::ENCODES_TO_ZERO_BYTES
+    }
+
+    /// `ENCODES_TO_ZERO_BYTES` of a field's type, read lazily; the derives pass an accessor of
+    /// the field, `|s: &Self| addr_of!(s.field)`, so that they don't have to paste the field's type
+    pub const fn field_encodes_to_zero_bytes_de<S: ?Sized, T: crate::BorshDeserialize>(
+        _field: fn(&S) -> *const T,
+    ) -> bool {
+        T::ENCODES_TO_ZERO_BYTES
+    }
+
+    /// `ENCODES_TO_ZERO_BYTES` of a field's type, read lazily; the derives pass an accessor of
+    /// the field, `|s: &Self| addr_of!(s.field)`, so that they don't have to paste the field's type
+    pub const fn field_encodes_to_zero_bytes_ser<S: ?Sized, T: crate::BorshSerialize + ?Sized>(
+        _field: fn(&S) -> *const T,
+    ) -> bool {
+        T::ENCODES_TO_ZERO_BYTES
+    }
 
     /// A facade around all the types we need from the `std`, and `alloc`
     /// crates. This avoids elaborate import wrangling having to happen in every
