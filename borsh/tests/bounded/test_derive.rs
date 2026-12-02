@@ -13,6 +13,7 @@ use core::fmt::Debug;
 use core::mem::size_of;
 
 use borsh::de::{EnumExt, EnumExtBounded};
+use borsh::error::ERROR_ZST_FORBIDDEN;
 use borsh::io::{ErrorKind, Read, Result};
 use borsh::{
     from_reader_bounded, from_slice, from_slice_bounded, to_vec, BorshDeserialize,
@@ -399,6 +400,25 @@ fn test_derived_deserialize_with_bounded_alone() {
     };
     let input = to_vec(&value).unwrap();
     assert_charge(&input, &value, 24 + 2, 2, 1);
+}
+
+/// `deserialize_with_bounded` alone is opaque to the bounded `ENCODES_TO_ZERO_BYTES`, as
+/// `deserialize_with` is to the plain one, so only plain decoding rejects a `Vec` of this.
+#[derive(BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
+struct ZeroBytesHook(#[borsh(deserialize_with_bounded = "Box::deserialize_bounded_alloc")] Box<()>);
+
+#[test]
+fn test_derived_deserialize_with_bounded_alone_is_opaque() {
+    let plain_and_bounded = (
+        <ZeroBytesHook as BorshDeserialize>::ENCODES_TO_ZERO_BYTES,
+        <ZeroBytesHook as BorshDeserializeBounded>::ENCODES_TO_ZERO_BYTES,
+    );
+    assert_eq!(plain_and_bounded, (true, false));
+    let input = [1, 0, 0, 0];
+    let plain = from_slice::<Vec<ZeroBytesHook>>(&input).unwrap_err();
+    assert_eq!(plain.to_string(), ERROR_ZST_FORBIDDEN);
+    let bounded = from_slice_bounded::<Vec<ZeroBytesHook>>(&input, &mut Budget::from_bytes(64));
+    assert_eq!(bounded.unwrap(), vec![ZeroBytesHook(Box::new(()))]);
 }
 
 #[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]

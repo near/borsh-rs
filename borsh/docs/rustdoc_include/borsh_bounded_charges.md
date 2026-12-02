@@ -52,7 +52,9 @@ fallback to plain decoding. `BorshDeserialize` is not a supertrait.
 # Guarantees
 
 - Unless it fails with `LimitExceeded`, a bounded decode returns what `BorshDeserialize`
-  returns: the same value, or an error of the same kind and message.
+  returns: the same value, or an error of the same kind and message. Exception: with
+  hand-written impls or `deserialize_with_bounded`, the two can differ in whether a collection
+  rejects zero-byte elements.
 - After a successful decode with a fresh budget,
   [`used_bytes()`](crate::de::Budget::used_bytes) is the smallest limit that decodes this input.
 

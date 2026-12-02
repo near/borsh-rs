@@ -9,8 +9,8 @@ use super::attributes::{field, BoundType};
 /// it holds iff every field which is (de)serialized encodes to zero bytes.
 ///
 /// - skipped fields are not encoded, so they do not count;
-/// - a field with `serialize_with`/`deserialize_with` is opaque, so it is assumed to encode
-///   at least one byte.
+/// - a field with `serialize_with`/`deserialize_with`/`deserialize_with_bounded` is opaque, so it
+///   is assumed to encode at least one byte.
 ///
 /// The constants of fields are read through a `const fn` and joined with `&&`, in declaration
 /// order, so the read stops at the first field that encodes bytes. That keeps the constants of
@@ -46,6 +46,10 @@ pub fn encodes_to_zero_bytes_const(
             BoundType::Deserialize => (
                 parsed.deserialize_with.is_some(),
                 quote! { #cratename::__private::field_encodes_to_zero_bytes_de },
+            ),
+            BoundType::DeserializeBounded => (
+                parsed.deserialize_with_bounded.is_some(),
+                quote! { #cratename::__private::field_encodes_to_zero_bytes_bounded },
             ),
         };
         if custom_with {

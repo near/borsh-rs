@@ -3,7 +3,6 @@ use quote::quote;
 use syn::{Fields, ItemStruct, Path};
 
 use crate::internals::{
-    attributes::BoundType,
     deserialize::{self, Flavor},
     generics, zero_bytes,
 };
@@ -54,7 +53,7 @@ fn process_flavor(
     };
     generics_output.extend(&mut where_clause, &cratename);
     let encodes_to_zero_bytes =
-        zero_bytes::encodes_to_zero_bytes_const(&input.fields, &cratename, BoundType::Deserialize)?;
+        zero_bytes::encodes_to_zero_bytes_const(&input.fields, &cratename, flavor.bound_type())?;
 
     let body = match flavor.init_call(&input.attrs)? {
         Some(init) => quote! {
@@ -79,6 +78,8 @@ fn process_flavor(
         Flavor::Bounded => Ok(quote! {
             #[automatically_derived]
             impl #impl_generics #cratename::de::BorshDeserializeBounded for #name #ty_generics #where_clause {
+                #encodes_to_zero_bytes
+
                 fn deserialize_bounded_alloc<__R: #cratename::io::Read>(
                     reader: &mut __R,
                     #budget: &mut #cratename::de::Budget,

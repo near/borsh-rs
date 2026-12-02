@@ -107,6 +107,17 @@ pub mod __private {
         T::ENCODES_TO_ZERO_BYTES
     }
 
+    /// Bounded twin of `field_encodes_to_zero_bytes_de`
+    #[cfg(feature = "unstable__bounded")]
+    pub const fn field_encodes_to_zero_bytes_bounded<
+        S: ?Sized,
+        T: crate::BorshDeserializeBounded,
+    >(
+        _field: fn(&S) -> *const T,
+    ) -> bool {
+        T::ENCODES_TO_ZERO_BYTES
+    }
+
     /// A facade around all the types we need from the `std`, and `alloc`
     /// crates. This avoids elaborate import wrangling having to happen in every
     /// module.

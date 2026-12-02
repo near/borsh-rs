@@ -27,7 +27,7 @@ use borsh::{
 
 use super::cases::MIB;
 use super::common::{assert_same_outcome, error_of, ERROR_UNEXPECTED_LENGTH_OF_INPUT};
-use crate::common_macro::{limit_exceeded, PARITY_LIMIT};
+use crate::common_macro::{assert_zst_rejected_first, limit_exceeded, PARITY_LIMIT};
 
 const ERROR_NOT_ALL_BYTES_READ: &str = "Not all bytes read";
 
@@ -103,27 +103,6 @@ impl Read for FailAfter<'_> {
             }
             None => Ok(take(&mut self.input, buf, usize::MAX)),
         }
-    }
-}
-
-/// The ZST error comes before the length is read and before anything is charged.
-#[track_caller]
-fn assert_zst_rejected_first<T>()
-where
-    T: BorshDeserialize + BorshDeserializeBounded + Debug,
-{
-    let expected = (ErrorKind::InvalidData, ERROR_ZST_FORBIDDEN.to_string());
-    for input in [&[][..], &[0xff, 0xff, 0xff, 0xff][..]] {
-        assert_eq!(
-            error_of(from_slice::<T>(input)),
-            expected,
-            "{}",
-            type_name::<T>()
-        );
-        let mut reader = super::common::CountingReader::new(input);
-        let bounded = T::deserialize_bounded_alloc(&mut reader, &mut Budget::from_bytes(0));
-        assert_eq!(error_of(bounded), expected, "{}", type_name::<T>());
-        assert_eq!(reader.consumed, 0, "{}", type_name::<T>());
     }
 }
 
