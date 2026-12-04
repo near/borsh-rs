@@ -43,10 +43,12 @@ struct CRecC {
 // as the element of a collection
 #[allow(unused)]
 #[derive(Clone, BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct CRecOnlyBox(Box<CRecOnlyBox>);
 
 #[allow(unused)]
 #[derive(Clone, BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct CRecEmptyArray {
     a: [Box<CRecEmptyArray>; 0],
     b: u8,
@@ -54,16 +56,20 @@ struct CRecEmptyArray {
 
 #[allow(unused)]
 #[derive(Clone, BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct CRecSelfKeyword(Box<Self>, Box<()>);
 
 #[allow(unused)]
 #[derive(Clone, BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct CRecGeneric<T: Clone>(Box<CRecGeneric<T>>, T);
 
 #[allow(unused)]
 #[derive(Clone, BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct CRecMutualA(Box<CRecMutualB>);
 
 #[allow(unused)]
 #[derive(Clone, BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct CRecMutualB(Box<CRecMutualA>);
