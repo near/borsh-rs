@@ -64,6 +64,60 @@ fn validate_for_zst_sequences() {
     ));
 }
 
+/// The same zero-sized array type twice must not be mistaken for recursion.
+#[test]
+fn validate_for_repeated_zero_sized_arrays() {
+    #[derive(BorshSchema)]
+    #[allow(unused)]
+    struct RepeatedArrays([u8; 0], [u8; 0]);
+
+    test_err::<Vec<RepeatedArrays>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<RepeatedArrays>".to_string(),
+    ));
+}
+
+/// The schema describes the encoding, and transparent wrappers declare their inner type,
+/// so it already agrees with the runtime guard on types which encode to zero bytes,
+/// although they are not zero-sized in memory.
+#[test]
+fn validate_for_zero_encoded_sequences() {
+    #[derive(BorshSchema)]
+    #[allow(unused)]
+    struct Wrapper(Box<()>);
+
+    #[derive(BorshSchema)]
+    #[allow(unused)]
+    struct Skipped {
+        #[borsh(skip)]
+        x: u64,
+    }
+
+    test_err::<Vec<Box<()>>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<()>".to_string(),
+    ));
+    test_err::<Vec<Box<[u8; 0]>>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<[u8; 0]>".to_string(),
+    ));
+    test_err::<Vec<core::cell::RefCell<()>>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<()>".to_string(),
+    ));
+    test_err::<Vec<core::ops::RangeInclusive<()>>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<RangeInclusive<()>>".to_string(),
+    ));
+    test_err::<Vec<(Box<()>, ())>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<((), ())>".to_string(),
+    ));
+    test_err::<Vec<Wrapper>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<Wrapper>".to_string(),
+    ));
+    test_err::<Vec<Skipped>>(SchemaContainerValidateError::ZSTSequence(
+        "Vec<Skipped>".to_string(),
+    ));
+    test_ok::<Vec<Box<u8>>>();
+    test_ok::<Vec<(Box<()>, u8)>>();
+    test_ok::<Vec<Option<Box<()>>>>();
+}
+
 #[test]
 fn validate_bound_vec() {
     #[allow(dead_code)]
@@ -91,4 +145,7 @@ fn validate_bound_vec() {
 
     test_ok::<BoundVec<1, { u8::MAX as u64 }>>();
     test_ok::<BoundVec<0, { u16::MAX as u64 }>>();
+    // more lengths than `usize::MAX`, which used to panic when counted
+    test_ok::<BoundVec<0, { u64::MAX }>>();
+    test_ok::<Vec<BoundVec<0, { u64::MAX }>>>();
 }

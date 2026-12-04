@@ -21,6 +21,7 @@ mod compile_derives {
     mod test_generic_structs;
     mod test_generic_enums;
     mod test_recursive_structs;
+    mod test_field_type_lints;
 
     #[cfg(feature = "unstable__schema")]
     mod schema {
@@ -118,15 +119,24 @@ mod schema {
     mod container_extension {
         mod test_schema_validate;
         mod test_max_size;
+        mod test_large_schemas;
     }
 }
 
 #[rustfmt::skip]
 #[cfg(feature = "unstable__bounded")]
 mod bounded {
+    mod common;
     mod cases;
     mod test_box;
+    #[cfg(feature = "rc")]
+    mod test_rc;
     mod test_exact_charge;
+    mod test_threshold;
+    mod test_lying_length;
+    mod test_errors_and_readers;
+    mod test_hand_written;
+    mod test_not_implemented;
 }
 
 mod deserialization_errors {
@@ -142,6 +152,7 @@ mod init_in_deserialize {
 }
 
 mod zero_sized_types {
+    mod test_zero_encoded_types;
     #[cfg(feature = "derive")]
     mod test_zero_sized_types_forbidden;
 }

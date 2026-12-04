@@ -19,7 +19,8 @@ use crate::__private::maybestd::{
 };
 use crate::io::{Error, ErrorKind, Read, Result};
 
-use crate::error::check_zst;
+use crate::__private::encodes_to_zero_bytes_de as zero_bytes;
+use crate::error::check_zst_de;
 
 #[cfg(feature = "unstable__bounded")]
 pub(crate) mod bounded;
@@ -86,6 +87,24 @@ pub trait BorshDeserialize: Sized {
         let _ = reader;
         Ok(None)
     }
+
+    /// Whether deserializing this type always consumes zero bytes of input.
+    ///
+    /// Collections reject such element types, because a length prefix alone could otherwise
+    /// drive an unbounded number of iterations and allocations. Collections also reject any
+    /// element type that is zero-sized in memory, so the default `false` keeps the behavior of
+    /// manual impls unchanged. Types that wrap another value transparently (such as `Box<T>`)
+    /// forward the inner type's answer.
+    ///
+    /// A type that always contains itself through such wrappers (for example
+    /// `struct A(Box<A>, u8)`) has no finite encoding, and a collection of it could only ever
+    /// be empty. Its constant may be cyclic: then (de)serializing a collection of it fails to
+    /// build with E0391 ("cycle detected ... `ENCODES_TO_ZERO_BYTES`"). Derived structs read
+    /// their fields in declaration order and stop at the first one that encodes bytes, so
+    /// whether the cycle shows up depends on field order. A recursive type with finite values
+    /// recurses through `Option`, `Vec`, an enum or similar, which end the read.
+    #[doc(hidden)]
+    const ENCODES_TO_ZERO_BYTES: bool = false;
 }
 
 /// Additional methods offered on enums which is used by `[derive(BorshDeserialize)]`.
@@ -416,7 +435,7 @@ where
 {
     #[inline]
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
-        check_zst::<T>()?;
+        check_zst_de::<T>()?;
 
         let len = u32::deserialize_reader(reader)?;
         if len == 0 {
@@ -488,7 +507,7 @@ where
 {
     #[inline]
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
-        check_zst::<K>()?;
+        check_zst_de::<K>()?;
         let vec = <Vec<(K, V)>>::deserialize_reader(reader)?;
         #[cfg(feature = "de_strict_order")]
         let len = vec.len();
@@ -522,7 +541,7 @@ where
 {
     #[inline]
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
-        check_zst::<T>()?;
+        check_zst_de::<T>()?;
         let vec = <Vec<T>>::deserialize_reader(reader)?;
         #[cfg(feature = "de_strict_order")]
         let len = vec.len();
@@ -549,6 +568,8 @@ where
     T: ToOwned + ?Sized,
     T::Owned: BorshDeserialize,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T::Owned>();
+
     #[inline]
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
         Ok(Cow::Owned(BorshDeserialize::deserialize_reader(reader)?))
@@ -592,7 +613,7 @@ pub mod hashes {
 
     #[cfg(feature = "de_strict_order")]
     const ERROR_WRONG_ORDER_OF_KEYS: &str = "keys were not serialized in ascending order";
-    use crate::error::check_zst;
+    use crate::error::check_zst_de;
     #[cfg(feature = "de_strict_order")]
     use crate::io::{Error, ErrorKind};
 
@@ -637,7 +658,7 @@ pub mod hashes {
     {
         #[inline]
         fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
-            check_zst::<K>()?;
+            check_zst_de::<K>()?;
             // NOTE: deserialize-as-you-go approach as once was in HashSet is better in the sense
             // that it allows to fail early, and not allocate memory for all the entries
             // which may fail `cmp()` checks
@@ -705,7 +726,7 @@ where
 {
     #[inline]
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
-        check_zst::<K>()?;
+        check_zst_de::<K>()?;
         // NOTE: deserialize-as-you-go approach as once was in HashSet is better in the sense
         // that it allows to fail early, and not allocate memory for all the entries
         // which may fail `cmp()` checks
@@ -818,8 +839,46 @@ where
     T: ToOwned<Owned = U> + ?Sized,
     T::Owned: BorshDeserialize,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T::Owned>();
+
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
         Ok(T::Owned::deserialize_reader(reader)?.into())
+    }
+}
+
+struct ArrayDropGuard<T, const N: usize> {
+    buffer: [MaybeUninit<T>; N],
+    init_count: usize,
+}
+impl<T, const N: usize> Drop for ArrayDropGuard<T, N> {
+    fn drop(&mut self) {
+        let init_range = &mut self.buffer[..self.init_count];
+        // SAFETY: Elements up to self.init_count have been initialized. Assumes this value
+        //         is only incremented in `fill_buffer`, which writes the element before
+        //         increasing the init_count.
+        unsafe {
+            core::ptr::drop_in_place(init_range as *mut _ as *mut [T]);
+        };
+    }
+}
+impl<T, const N: usize> ArrayDropGuard<T, N> {
+    unsafe fn transmute_to_array(mut self) -> [T; N] {
+        debug_assert_eq!(self.init_count, N);
+        // Set init_count to 0 so that the values do not get dropped twice.
+        self.init_count = 0;
+        // SAFETY: This cast is required because `mem::transmute` does not work with
+        //         const generics https://github.com/rust-lang/rust/issues/61956. This
+        //         array is guaranteed to be initialized by this point.
+        core::ptr::read(&self.buffer as *const _ as *const [T; N])
+    }
+    fn fill_buffer(&mut self, mut f: impl FnMut() -> Result<T>) -> Result<()> {
+        // TODO: replace with `core::array::try_from_fn` when stabilized to avoid manually
+        // dropping uninitialized values through the guard drop.
+        for elem in self.buffer.iter_mut() {
+            elem.write(f()?);
+            self.init_count += 1;
+        }
+        Ok(())
     }
 }
 
@@ -827,44 +886,10 @@ impl<T, const N: usize> BorshDeserialize for [T; N]
 where
     T: BorshDeserialize,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = N == 0 || zero_bytes::<T>();
+
     #[inline]
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
-        struct ArrayDropGuard<T, const N: usize> {
-            buffer: [MaybeUninit<T>; N],
-            init_count: usize,
-        }
-        impl<T, const N: usize> Drop for ArrayDropGuard<T, N> {
-            fn drop(&mut self) {
-                let init_range = &mut self.buffer[..self.init_count];
-                // SAFETY: Elements up to self.init_count have been initialized. Assumes this value
-                //         is only incremented in `fill_buffer`, which writes the element before
-                //         increasing the init_count.
-                unsafe {
-                    core::ptr::drop_in_place(init_range as *mut _ as *mut [T]);
-                };
-            }
-        }
-        impl<T, const N: usize> ArrayDropGuard<T, N> {
-            unsafe fn transmute_to_array(mut self) -> [T; N] {
-                debug_assert_eq!(self.init_count, N);
-                // Set init_count to 0 so that the values do not get dropped twice.
-                self.init_count = 0;
-                // SAFETY: This cast is required because `mem::transmute` does not work with
-                //         const generics https://github.com/rust-lang/rust/issues/61956. This
-                //         array is guaranteed to be initialized by this point.
-                core::ptr::read(&self.buffer as *const _ as *const [T; N])
-            }
-            fn fill_buffer(&mut self, mut f: impl FnMut() -> Result<T>) -> Result<()> {
-                // TODO: replace with `core::array::try_from_fn` when stabilized to avoid manually
-                // dropping uninitialized values through the guard drop.
-                for elem in self.buffer.iter_mut() {
-                    elem.write(f()?);
-                    self.init_count += 1;
-                }
-                Ok(())
-            }
-        }
-
         if let Some(arr) = T::array_from_reader(reader)? {
             Ok(arr)
         } else {
@@ -929,6 +954,8 @@ fn array_deserialization_doesnt_leak() {
 macro_rules! impl_tuple {
     (@unit $name:ty) => {
         impl BorshDeserialize for $name {
+            const ENCODES_TO_ZERO_BYTES: bool = true;
+
             #[inline]
             fn deserialize_reader<R: Read>(_reader: &mut R) -> Result<Self> {
                 Ok(<$name>::default())
@@ -940,6 +967,8 @@ macro_rules! impl_tuple {
       impl<$($name),+> BorshDeserialize for ($($name,)+)
       where $($name: BorshDeserialize,)+
       {
+        const ENCODES_TO_ZERO_BYTES: bool = $(zero_bytes::<$name>())&&+;
+
         #[inline]
         fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
 
@@ -976,6 +1005,8 @@ impl_tuple!(T0 T1 T2 T3 T4 T5 T6 T7 T8 T9 T10 T11 T12 T13 T14 T15 T16 T17 T18 T1
 macro_rules! impl_range {
     ($type:ident, $make:expr, $($side:ident),*) => {
         impl<T: BorshDeserialize> BorshDeserialize for core::ops::$type<T> {
+            const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T>();
+
             #[inline]
             fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
                 let ($($side,)*) = <_>::deserialize_reader(reader)?;
@@ -1010,6 +1041,8 @@ pub mod rc {
     where
         Box<T>: BorshDeserialize,
     {
+        const ENCODES_TO_ZERO_BYTES: bool = super::zero_bytes::<Box<T>>();
+
         fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
             Ok(Box::<T>::deserialize_reader(reader)?.into())
         }
@@ -1024,6 +1057,8 @@ pub mod rc {
     where
         Box<T>: BorshDeserialize,
     {
+        const ENCODES_TO_ZERO_BYTES: bool = super::zero_bytes::<Box<T>>();
+
         fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
             Ok(Box::<T>::deserialize_reader(reader)?.into())
         }
@@ -1031,6 +1066,8 @@ pub mod rc {
 }
 
 impl<T: ?Sized> BorshDeserialize for PhantomData<T> {
+    const ENCODES_TO_ZERO_BYTES: bool = true;
+
     fn deserialize_reader<R: Read>(_: &mut R) -> Result<Self> {
         Ok(PhantomData)
     }
@@ -1040,6 +1077,8 @@ impl<T> BorshDeserialize for core::cell::Cell<T>
 where
     T: BorshDeserialize + Copy,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T>();
+
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
         <T as BorshDeserialize>::deserialize_reader(reader).map(core::cell::Cell::new)
     }
@@ -1049,6 +1088,8 @@ impl<T> BorshDeserialize for core::cell::RefCell<T>
 where
     T: BorshDeserialize,
 {
+    const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T>();
+
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
         <T as BorshDeserialize>::deserialize_reader(reader).map(core::cell::RefCell::new)
     }
