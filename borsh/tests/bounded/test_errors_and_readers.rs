@@ -8,7 +8,6 @@ use alloc::{
     vec::Vec,
 };
 use core::any::type_name;
-use core::cmp::Ordering;
 use core::fmt::Debug;
 use core::mem::size_of;
 use core::ops::Range;
@@ -28,8 +27,6 @@ use borsh::{
 use super::cases::MIB;
 use super::common::{assert_same_outcome, error_of, ERROR_UNEXPECTED_LENGTH_OF_INPUT};
 use crate::common_macro::{limit_exceeded, PARITY_LIMIT};
-
-const ERROR_NOT_ALL_BYTES_READ: &str = "Not all bytes read";
 
 /// Checks parity and returns the plain result plus both readers after decoding.
 #[track_caller]
@@ -415,7 +412,7 @@ fn test_interrupted_reads() {
     );
 }
 
-/// After the value, any reader error but EOF is reported as trailing bytes.
+/// Reader errors are returned as they are, also from the check for trailing bytes.
 #[track_caller]
 fn assert_reader_failures<T>(value: &T)
 where
@@ -425,20 +422,15 @@ where
     for at in 0..=input.len() + 1 {
         let result = failing::<T>(&input, at, ErrorKind::Other);
         let context = format!("{:?} failing after {} bytes", value, at);
-        match at.cmp(&input.len()) {
-            Ordering::Less => assert_eq!(
+        if at <= input.len() {
+            assert_eq!(
                 error_of(result),
                 (ErrorKind::Other, "custom failure".to_string()),
                 "{}",
                 context
-            ),
-            Ordering::Equal => assert_eq!(
-                error_of(result),
-                (ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ.to_string()),
-                "{}",
-                context
-            ),
-            Ordering::Greater => assert_eq!(&result.unwrap(), value, "{}", context),
+            );
+        } else {
+            assert_eq!(&result.unwrap(), value, "{}", context);
         }
     }
 }
@@ -457,7 +449,7 @@ fn test_failing_reader() {
 fn test_reader_failing_with_unexpected_eof() {
     let bytes = vec![1u8, 2, 3];
     let input = to_vec(&bytes).unwrap();
-    for at in 0..=input.len() {
+    for at in 0..=input.len() + 1 {
         let result = failing::<Vec<u8>>(&input, at, ErrorKind::UnexpectedEof);
         if at < 4 {
             assert_eq!(
@@ -477,6 +469,8 @@ fn test_reader_failing_with_unexpected_eof() {
                 at
             );
         } else {
+            // In the check for trailing bytes, the reader's own `UnexpectedEof` is the end of
+            // input.
             assert_eq!(result.unwrap(), bytes, "at {}", at);
         }
     }
