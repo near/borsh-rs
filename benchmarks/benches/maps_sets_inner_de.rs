@@ -13,7 +13,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use rand::SeedableRng;
 
 /// A limit far above what the generated collections need.
-const BOUNDED_LIMIT: usize = 1 << 30;
+const BOUNDED_LIMIT: usize = 1_000_000_000;
 
 fn de_obj<T, U>(num_samples: usize, c: &mut Criterion)
 where

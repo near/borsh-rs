@@ -68,7 +68,7 @@ where
 }
 
 /// A limit far above what the generated objects need.
-const BOUNDED_LIMIT: usize = 1 << 30;
+const BOUNDED_LIMIT: usize = 1_000_000_000;
 
 fn de_obj<T>(group_name: &str, num_samples: usize, c: &mut Criterion)
 where
