@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0](https://github.com/near/borsh-rs/compare/borsh-v1.8.1...borsh-v1.9.0) - 2026-12-04
+
+### Added
+
+- `#[derive(BorshDeserializeBounded)]` ([#418](https://github.com/near/borsh-rs/pull/418))
+- `BorshDeserializeBounded` for the remaining std types ([#410](https://github.com/near/borsh-rs/pull/410))
+- add BorshDeserializeBounded for decoding with a memory limit ([#395](https://github.com/near/borsh-rs/pull/395))
+- add BorshSchema for bytes types ([#383](https://github.com/near/borsh-rs/pull/383))
+
+### Fixed
+
+- *(de)* report truncated `bson::oid::ObjectId` input as unexpected length ([#400](https://github.com/near/borsh-rs/pull/400))
+- reject collections and slices of types that encode to zero bytes ([#390](https://github.com/near/borsh-rs/pull/390))
+- *(schema)* harden BorshSchemaContainer::validate() and max_serialized_size() ([#417](https://github.com/near/borsh-rs/pull/417))
+- avoid Default bounds on skipped collection elements ([#388](https://github.com/near/borsh-rs/pull/388))
+
+### Other
+
+- *(borsh)* document that SocketAddrV6 encoding drops flowinfo and scope_id ([#392](https://github.com/near/borsh-rs/pull/392))
+- make isize/usize snapshots pointer-width independent ([#382](https://github.com/near/borsh-rs/pull/382))
+
 ## [1.8.1](https://github.com/near/borsh-rs/compare/borsh-v1.8.0...borsh-v1.8.1) - 2026-08-26
 
 ### Fixed
