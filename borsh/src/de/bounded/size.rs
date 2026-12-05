@@ -20,7 +20,7 @@ pub(super) fn vec<T>(n: usize) -> Option<usize> {
 /// empty, so a table has `n·8/7` buckets rounded up to a power of two; under 15 entries it has
 /// 4, 8 or 16, and 16 bounds those, padding included. Each bucket holds an `E` and a control
 /// byte, and `GROUP_WIDTH` more control bytes follow the last one.
-#[cfg(hash_collections)]
+#[cfg(any(hash_collections, feature = "indexmap"))]
 pub(super) fn table<E>(n: usize) -> Option<usize> {
     // The widest control group (SSE2): covers all supported hashbrown versions, including std's.
     const GROUP_WIDTH: usize = 16;
@@ -66,6 +66,12 @@ pub(super) fn btree<K, V>(n: usize) -> Option<usize> {
 
 pub(super) fn linked_list<T>(n: usize) -> Option<usize> {
     allocations::<(usize, usize, T)>(n)
+}
+
+/// `IndexMap<K, V>` entries and indices; sets use `V = ()`.
+#[cfg(feature = "indexmap")]
+pub(super) fn index_map<K, V>(n: usize) -> Option<usize> {
+    vec::<(usize, K, V)>(n)?.checked_add(table::<usize>(n)?)
 }
 
 /// What the `Rc`/`Arc` block adds to its value: two counts of type `C`, plus padding.
@@ -121,6 +127,16 @@ mod tests {
         assert_eq!(linked_list::<u8>(100), Some(2400));
         assert_eq!(linked_list::<u128>(1), Some(32));
         assert_eq!(linked_list::<u64>(usize::MAX), None);
+    }
+
+    #[test]
+    #[cfg(feature = "indexmap")]
+    fn index_map_values() {
+        assert_eq!(index_map::<u64, u64>(1000), Some(24_000 + 2048 * 9 + 16));
+        assert_eq!(index_map::<u64, ()>(1000), Some(16_000 + 2048 * 9 + 16));
+        // Entries are flat: `(usize, u128, u8)` is 32 bytes, `(usize, (u128, u8))` 48.
+        assert_eq!(index_map::<u128, u8>(1), Some(32 + 16 * 9 + 16));
+        assert_eq!(index_map::<u64, u64>(usize::MAX), None);
     }
 
     #[test]
