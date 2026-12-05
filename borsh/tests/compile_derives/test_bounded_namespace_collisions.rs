@@ -2,17 +2,18 @@
 //! bounded decoder.
 
 /// Regression for <https://github.com/near/borsh-rs/issues/11>.
-/// Skipped fields are excluded because a local `core` hides their generated
-/// `core::default::Default` paths in both derives.
+/// Skipped fields cover the `Default` value and the `Default` bound of a skipped generic field.
 mod std_and_core {
     mod std {}
     mod core {}
 
     #[allow(dead_code)]
     #[derive(borsh::BorshDeserializeBounded)]
-    struct Named<T> {
+    struct Named<T, U> {
         x: u64,
         y: alloc::vec::Vec<T>,
+        #[borsh(skip)]
+        z: U,
     }
 
     #[allow(dead_code)]
@@ -20,7 +21,11 @@ mod std_and_core {
     #[borsh(use_discriminant = true)]
     #[repr(u8)]
     enum WithFields<T> {
-        X { f: T } = 3,
+        X {
+            f: T,
+            #[borsh(skip)]
+            g: u8,
+        } = 3,
         Y(u8),
         Z = 10,
     }
