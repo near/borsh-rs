@@ -685,6 +685,27 @@ mod tests {
     }
 
     #[test]
+    fn self_in_bounded_attrs_ok() {
+        // Bounded decoding attributes aren't used by the schema, like `serialize_with`.
+        let item_enum: ItemEnum = syn::parse2(quote! {
+            enum E<T> {
+                Data(T),
+                Flag(
+                    #[borsh(
+                        deserialize_with = "read_flag::<Self, _>",
+                        deserialize_with_bounded = "read_flag_bounded::<Self, _>",
+                        bound(deserialize_bounded = "Self: Sized")
+                    )]
+                    u8,
+                ),
+            }
+        })
+        .unwrap();
+
+        assert!(process(&item_enum, default_cratename()).is_ok());
+    }
+
+    #[test]
     fn self_in_local_impl_of_array_len() {
         let item_enum: ItemEnum = syn::parse2(quote! {
             enum E {
