@@ -55,6 +55,14 @@ struct WithDefault<T = u8, const N: usize = 4> {
     y: [u8; N],
 }
 
+/// An enum keeps its const params, whether or not a variant uses them.
+#[allow(dead_code)]
+#[derive(BorshDeserializeBounded)]
+enum WithConstEnum<T, const N: usize, const M: bool> {
+    Raw([T; N]),
+    Empty,
+}
+
 /// `[T]` is only `ToOwned` for `T: Clone`.
 #[allow(dead_code)]
 #[derive(BorshDeserializeBounded)]
@@ -80,6 +88,7 @@ fn instantiations() {
     check::<Parametrized<NotDecodableAssociated, u8>>();
     check::<ParametrizedOverride<NotDecodableAssociated, u8>>();
     check::<WithDefault<String, 0>>();
+    check::<WithConstEnum<String, 4, true>>();
     check::<WithLifetime<'static, u8>>();
 
     #[cfg(hash_collections)]
