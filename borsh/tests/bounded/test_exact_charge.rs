@@ -56,6 +56,10 @@ fn test_duplicate_keys_are_rejected_like_plain() {
         use std::collections::{HashMap, HashSet};
         assert_fails_alike::<HashMap<u64, u64>>(&entries);
         assert_fails_alike::<HashSet<u32>>(&keys);
+    }    #[cfg(feature = "indexmap")]
+    {
+        assert_fails_alike::<indexmap::IndexMap<u64, u64>>(&entries);
+        assert_fails_alike::<indexmap::IndexSet<u32>>(&keys);
     }
 }
 
@@ -88,8 +92,8 @@ fn test_duplicate_keys_resolve_like_plain() {
     }
 }
 
-/// Even with `de_strict_order`, duplicate keys keep their first position and last value.
-#[cfg(feature = "indexmap")]
+/// Duplicate keys keep their first position and last value.
+#[cfg(all(feature = "indexmap", not(feature = "de_strict_order")))]
 #[test]
 fn test_index_map_duplicate_keys_resolve_like_plain() {
     use alloc::vec::Vec;
