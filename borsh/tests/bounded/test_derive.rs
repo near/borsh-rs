@@ -511,3 +511,18 @@ fn test_derived_cow_and_lifetimes() {
         from_slice_bounded::<WithCow<'static>>(&input, &mut Budget::from_bytes(limit)).unwrap();
     assert!(matches!(decoded.name, Cow::Owned(_)));
 }
+
+/// Variants that don't use the enum's lifetime.
+#[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, PartialEq, Debug)]
+enum WithUnusedLifetime<'a, T> {
+    Text(Cow<'a, str>),
+    Value(T),
+    Empty,
+}
+
+#[test]
+fn test_derived_enum_lifetime_unused_by_variants() {
+    assert_roundtrip(&WithUnusedLifetime::<u32>::Text(Cow::Borrowed("abc")));
+    assert_roundtrip(&WithUnusedLifetime::<u32>::Value(7));
+    assert_roundtrip(&WithUnusedLifetime::<u32>::Empty);
+}
