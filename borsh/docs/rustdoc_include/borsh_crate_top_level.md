@@ -22,7 +22,8 @@
   so `with_recursion_limit(n, || from_slice_bounded(..))` changes it there
   too. Hand-written impls that recurse without going through `Box` or `Vec`
   can count their levels with [`de::with_nesting_level`]. Without **std**
-  nesting depth is not tracked.
+  nesting depth is not tracked, and neither is it on Solana
+  (`target_os = "solana"`), whose VM limits call depth itself.
 
 ### Default features
 

@@ -9,8 +9,9 @@
 //! [`DEFAULT_RECURSION_LIMIT`]. Hand-written impls that recurse some other way
 //! enter a guard through [`with_nesting_level`](super::with_nesting_level).
 //!
-//! The counter is thread-local, so it needs `std`. Without `std` the guard is
-//! a no-op.
+//! The counter is thread-local, so it needs `std`. Without `std`, and on
+//! Solana (SBF), the guard is a no-op: SBF programs can't have writable
+//! statics, and the SBF VM already fails a program that nests calls too deeply.
 
 /// Default limit on nesting depth for [`BorshDeserialize`](super::BorshDeserialize).
 ///
@@ -32,15 +33,16 @@
 /// on threads with small stacks or in debug builds. Use a lower limit for such
 /// types, or deserialize them on a thread with a larger stack.
 ///
-/// The limit only applies when borsh is built with the `std` feature.
+/// The limit only applies when borsh is built with the `std` feature, and not
+/// on Solana (`target_os = "solana"`), where the VM limits call depth itself.
 pub const DEFAULT_RECURSION_LIMIT: usize = 1024;
 
-#[cfg(feature = "std")]
+#[cfg(recursion_guard)]
 pub(crate) use imp::*;
-#[cfg(not(feature = "std"))]
+#[cfg(not(recursion_guard))]
 pub(crate) use noop::*;
 
-#[cfg(feature = "std")]
+#[cfg(recursion_guard)]
 mod imp {
     use core::cell::Cell;
 
@@ -137,7 +139,7 @@ mod imp {
     }
 }
 
-#[cfg(not(feature = "std"))]
+#[cfg(not(recursion_guard))]
 mod noop {
     use crate::io::Result;
 
@@ -148,5 +150,12 @@ mod noop {
         pub(crate) fn enter() -> Result<Self> {
             Ok(RecursionGuard)
         }
+    }
+
+    /// With `std` but no guard (Solana), the `*_with_recursion_limit`
+    /// functions still exist and just run `f`.
+    #[cfg(feature = "std")]
+    pub(crate) fn with_limit<T>(_limit: usize, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        f()
     }
 }

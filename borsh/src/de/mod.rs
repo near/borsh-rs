@@ -1156,7 +1156,8 @@ pub fn from_reader<R: Read, T: BorshDeserialize>(reader: &mut R) -> Result<T> {
 /// [`with_recursion_limit`] the lower of the two limits applies.
 ///
 /// Only available with the `std` feature: without it nesting depth is not
-/// tracked.
+/// tracked. On Solana (`target_os = "solana"`) depth is not tracked either,
+/// and `limit` is ignored.
 /// # Example
 /// ```
 /// use borsh::de::from_slice_with_recursion_limit;
@@ -1201,7 +1202,8 @@ pub fn from_reader_with_recursion_limit<R: Read, T: BorshDeserialize>(
 /// decoded (for example from a hand-written impl under a `Box`), the lower of
 /// the two limits applies: a nested call can tighten the limit, but not raise it.
 ///
-/// Only available with the `std` feature.
+/// Only available with the `std` feature. On Solana (`target_os = "solana"`)
+/// depth is not tracked, and this just calls `f`.
 /// # Example
 /// ```
 /// use borsh::{de::with_recursion_limit, BorshDeserialize};
@@ -1229,8 +1231,8 @@ pub fn with_recursion_limit<T>(limit: usize, f: impl FnOnce() -> Result<T>) -> R
 /// such recursion, around the recursive call.
 ///
 /// Returns the recursion limit error without calling `f` if the limit is
-/// already reached. Without the `std` feature nesting depth is not tracked,
-/// and this just calls `f`.
+/// already reached. Without the `std` feature, and on Solana, nesting depth
+/// is not tracked, and this just calls `f`.
 /// # Example
 /// ```
 /// use borsh::{de::with_nesting_level, io::{Read, Result}, BorshDeserialize};
