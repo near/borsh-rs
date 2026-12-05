@@ -226,6 +226,7 @@ const READ: u8 = 1;
 const WRITE: u8 = 2;
 
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(u8)]
 enum Operators {
@@ -241,6 +242,7 @@ fn test_discriminant_after_operator_expression() {
         let tag = value as u8;
         assert_eq!(to_vec(&value).unwrap(), vec![tag]);
         assert_eq!(from_slice::<Operators>(&[tag]).unwrap(), value);
+        assert_bounded_parity::<Operators>(&[tag]);
     }
     assert_eq!(Operators::B as u8, 4);
     assert_eq!(Operators::D as u8, 17);
@@ -248,6 +250,7 @@ fn test_discriminant_after_operator_expression() {
 
 // Enums that the check that every tag fits in `u8` must keep accepting.
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(u64)]
 enum UpToU8Max {
@@ -256,6 +259,7 @@ enum UpToU8Max {
 }
 
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(u8)]
 enum SelfReferring {
@@ -268,6 +272,7 @@ impl SelfReferring {
 }
 
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(u8)]
 enum Generic<T> {
@@ -283,10 +288,14 @@ fn test_discriminant_fits_in_u8() {
     assert_eq!(from_slice::<SelfReferring>(&[0x11]).unwrap(), SelfReferring::B);
     assert_eq!(to_vec(&Generic::B(7u8)).unwrap(), vec![0xff, 7]);
     assert_eq!(from_slice::<Generic<u8>>(&[0xff, 7]).unwrap(), Generic::B(7));
+    assert_bounded_parity::<UpToU8Max>(&[0xff]);
+    assert_bounded_parity::<SelfReferring>(&[0x11]);
+    assert_bounded_parity::<Generic<u8>>(&[0xff, 7]);
 }
 
 #[allow(unused_braces)]
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(u8)]
 enum Blocks {
@@ -302,12 +311,14 @@ fn test_discriminant_block_expression() {
         let tag = value as u8;
         assert_eq!(to_vec(&value).unwrap(), vec![tag]);
         assert_eq!(from_slice::<Blocks>(&[tag]).unwrap(), value);
+        assert_bounded_parity::<Blocks>(&[tag]);
     }
     assert_eq!(Blocks::D as u8, 0x31);
 }
 
 // Tags are evaluated in the repr type, as rustc does, not in `u8`.
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 enum Shifted {
     A,
@@ -315,6 +326,7 @@ enum Shifted {
 }
 
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(i32)]
 enum Negative {
@@ -330,9 +342,38 @@ fn test_discriminant_evaluated_in_repr_type() {
     assert_eq!(from_slice::<Shifted>(&[0]).unwrap(), Shifted::A);
     assert_eq!(to_vec(&Negative::B).unwrap(), vec![128]);
     assert_eq!(from_slice::<Negative>(&[128]).unwrap(), Negative::B);
+    assert_bounded_parity::<Shifted>(&[64]);
+    assert_bounded_parity::<Shifted>(&[0]);
+    assert_bounded_parity::<Negative>(&[128]);
+}
+
+// Casts, and implicit discriminants after them.
+#[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
+#[borsh(use_discriminant = true)]
+enum Casts {
+    A = b'a' as isize,
+    B,
+    C = -1i8 as u8 as isize - 0x80,
+    D,
+    E = 0x1_00fe_u32 as u16 as isize,
+    F,
+}
+
+#[test]
+fn test_discriminant_cast_expression() {
+    let values = [Casts::A, Casts::B, Casts::C, Casts::D, Casts::E, Casts::F];
+    let tags = [97, 98, 127, 128, 254, 255];
+    for (&value, &tag) in values.iter().zip(tags.iter()) {
+        assert_eq!(value as u8, tag);
+        assert_eq!(to_vec(&value).unwrap(), vec![tag]);
+        assert_eq!(from_slice::<Casts>(&[tag]).unwrap(), value);
+        assert_bounded_parity::<Casts>(&[tag]);
+    }
 }
 
 #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 #[borsh(use_discriminant = true)]
 #[repr(r#u8)]
 enum RawRepr {
@@ -347,6 +388,8 @@ fn test_raw_repr_ident() {
     assert_eq!(to_vec(&RawRepr::A).unwrap(), vec![0]);
     assert_eq!(to_vec(&RawRepr::B).unwrap(), vec![64]);
     assert_eq!(from_slice::<RawRepr>(&[64]).unwrap(), RawRepr::B);
+    assert_bounded_parity::<RawRepr>(&[0]);
+    assert_bounded_parity::<RawRepr>(&[64]);
 }
 
 /// Names in scope at the derive must not change how tags are evaluated or checked.
@@ -358,6 +401,7 @@ mod names_in_scope {
     type i128 = core::primitive::u8;
 
     #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     #[borsh(use_discriminant = true)]
     pub enum AliasedRepr {
         A,
@@ -367,6 +411,7 @@ mod names_in_scope {
     const __borsh_tag: core::primitive::u8 = 3;
 
     #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     #[borsh(use_discriminant = true)]
     #[repr(u8)]
     pub enum NamedConst {
@@ -375,6 +420,7 @@ mod names_in_scope {
     }
 
     #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     #[borsh(use_discriminant = true)]
     pub enum BorshTags {
         A,
@@ -386,6 +432,7 @@ mod names_in_scope {
     }
 
     #[derive(BorshSerialize, BorshDeserialize, PartialEq, Eq, Clone, Copy, Debug)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     #[borsh(use_discriminant = true)]
     pub enum SelfTags {
         A = Self::TAGS,
@@ -407,4 +454,10 @@ fn test_names_in_scope() {
     assert_eq!(to_vec(&BorshTags::B).unwrap(), vec![5]);
     assert_eq!(to_vec(&SelfTags::A).unwrap(), vec![7]);
     assert_eq!(from_slice::<SelfTags>(&[8]).unwrap(), SelfTags::B);
+    assert_bounded_parity::<AliasedRepr>(&[64]);
+    assert_bounded_parity::<NamedConst>(&[3]);
+    assert_bounded_parity::<NamedConst>(&[4]);
+    assert_bounded_parity::<BorshTags>(&[5]);
+    assert_bounded_parity::<SelfTags>(&[7]);
+    assert_bounded_parity::<SelfTags>(&[8]);
 }
