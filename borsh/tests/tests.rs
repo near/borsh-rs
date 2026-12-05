@@ -138,6 +138,7 @@ mod bounded {
     mod test_box;
     #[cfg(feature = "rc")]
     mod test_rc;
+    mod test_end_of_input;
     mod test_exact_charge;
     mod test_threshold;
     mod test_lying_length;

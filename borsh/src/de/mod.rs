@@ -61,12 +61,7 @@ pub trait BorshDeserialize: Sized {
     }
 
     fn try_from_reader<R: Read>(reader: &mut R) -> Result<Self> {
-        let result = Self::deserialize_reader(reader)?;
-        let mut buf = [0u8; 1];
-        match reader.read_exact(&mut buf) {
-            Err(f) if f.kind() == ErrorKind::UnexpectedEof => Ok(result),
-            _ => Err(Error::new(ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ)),
-        }
+        from_reader(reader)
     }
 
     #[inline]
@@ -1130,9 +1125,17 @@ pub fn from_slice<T: BorshDeserialize>(v: &[u8]) -> Result<T> {
 /// ```
 pub fn from_reader<R: Read, T: BorshDeserialize>(reader: &mut R) -> Result<T> {
     let result = T::deserialize_reader(reader)?;
+    // End of input is `Ok(0)`, or an `UnexpectedEof` error from the reader
+    // itself, which `read_exact` used to treat the same way. Other errors are
+    // returned as they are.
     let mut buf = [0u8; 1];
-    match reader.read_exact(&mut buf) {
-        Err(f) if f.kind() == ErrorKind::UnexpectedEof => Ok(result),
-        _ => Err(Error::new(ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ)),
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => return Ok(result),
+            Ok(_) => return Err(Error::new(ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ)),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Ok(result),
+            Err(e) => return Err(e),
+        }
     }
 }
