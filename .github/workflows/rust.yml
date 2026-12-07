@@ -47,6 +47,8 @@ jobs:
         cargo update -p powerfmt --precise 0.2.0
         cargo update -p tempfile --precise 3.20.0
         cargo update -p uuid --precise 1.17.0
+        # console 0.16.8 (via insta) moved to edition 2024 / Rust 1.85
+        cargo update -p console --precise 0.16.7
     - name: Run tests
       run: ./.github/test.sh
 
