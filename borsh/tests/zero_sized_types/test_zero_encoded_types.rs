@@ -336,6 +336,10 @@ mod derived {
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
     #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
+    struct ConstLen<const N: usize>([u8; N]);
+
+    #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Skipped {
         #[borsh(skip)]
         x: u64,
@@ -414,6 +418,14 @@ mod derived {
         assert_roundtrip_and_parity(vec![GenericWhere {
             value: Box::new(String::from("a")),
         }]);
+    }
+
+    #[test]
+    fn test_derived_const_generic_structs() {
+        // the constant is evaluated per value of `N`
+        assert_sequences_rejected(|| ConstLen::<0>([]));
+        assert_zst_rejected_first::<Vec<ConstLen<0>>>();
+        assert_roundtrip_and_parity(vec![ConstLen([1u8, 2])]);
     }
 
     #[test]
