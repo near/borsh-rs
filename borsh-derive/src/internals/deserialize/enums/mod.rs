@@ -43,13 +43,13 @@ fn process_flavor(input: &ItemEnum, cratename: Path, flavor: Flavor) -> syn::Res
     let body = quote! {
         let mut return_value =
             #variant_arms {
-            return Err(#cratename::io::Error::new(
+            return ::core::result::Result::Err(#cratename::io::Error::new(
                 #cratename::io::ErrorKind::InvalidData,
                 #cratename::__private::maybestd::format!("Unexpected variant tag: {:?}", variant_tag),
             ))
         };
         #init
-        Ok(return_value)
+        ::core::result::Result::Ok(return_value)
     };
     let budget = deserialize::budget_ident();
     match flavor {
