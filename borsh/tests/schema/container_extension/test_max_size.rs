@@ -7,11 +7,13 @@ fn test_ok<T: BorshSchema>(want: usize) {
 }
 
 #[track_caller]
+#[cfg(target_pointer_width = "64")]
 fn test_err<T: BorshSchema>(err: SchemaMaxSerializedSizeError) {
     let schema = BorshSchemaContainer::for_type::<T>();
     assert_eq!(Err(err), schema.max_serialized_size());
 }
 
+#[cfg(target_pointer_width = "64")]
 const MAX_LEN: usize = u32::MAX as usize;
 
 #[test]
@@ -52,6 +54,7 @@ fn max_serialized_size_primitives() {
 }
 
 #[test]
+#[cfg(target_pointer_width = "64")]
 fn max_serialized_size_built_in_types() {
     test_ok::<core::ops::RangeFull>(0);
     test_ok::<core::ops::RangeInclusive<u8>>(2);
@@ -83,6 +86,7 @@ fn max_serialized_size_built_in_types() {
 }
 
 #[test]
+#[cfg(target_pointer_width = "64")]
 fn max_serialized_size_enum_in_sequence() {
     test_ok::<[Option<u64>; 8]>(8 * 9);
     test_ok::<[[Option<u8>; 2]; 2]>(4 * 2);
@@ -91,6 +95,7 @@ fn max_serialized_size_enum_in_sequence() {
 }
 
 #[test]
+#[cfg(target_pointer_width = "64")]
 fn max_serialized_size_derived_types() {
     #[derive(BorshSchema)]
     pub struct Empty;

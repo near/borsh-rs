@@ -27,6 +27,7 @@ impl BorshSchemaContainer {
     ///
     /// // 4 bytes of length and u32::MAX for the longest possible string.
     /// let schema = BorshSchemaContainer::for_type::<String>();
+    /// # #[cfg(target_pointer_width = "64")]
     /// assert_eq!(Ok(4 + 4294967295), schema.max_serialized_size());
     ///
     /// let schema = BorshSchemaContainer::for_type::<Vec<String>>();
