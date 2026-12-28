@@ -49,6 +49,8 @@ jobs:
         cargo update -p uuid --precise 1.17.0
         # console 0.16.8 (via insta) moved to edition 2024 / Rust 1.85
         cargo update -p console --precise 0.16.7
+        # prettyplease 0.3.2 moved to edition 2024 / Rust 1.88
+        cargo update -p prettyplease --precise 0.3.1
     - name: Run tests
       run: ./.github/test.sh
 
