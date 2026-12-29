@@ -1,6 +1,6 @@
 ---
 source: borsh-derive/src/internals/deserialize/structs/mod.rs
-expression: actual
+expression: pretty_print_bounded(&bounded)
 ---
 #[automatically_derived]
 impl<T: Debug, U> borsh::de::BorshDeserializeBounded for C<T, U>
@@ -22,7 +22,7 @@ where
         reader: &mut __R,
         __budget: &mut borsh::de::Budget,
     ) -> ::core::result::Result<Self, borsh::io::Error> {
-        Ok(Self {
+        ::core::result::Result::Ok(Self {
             a: borsh::BorshDeserializeBounded::deserialize_bounded_alloc(
                 reader,
                 __budget,

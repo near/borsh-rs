@@ -1,6 +1,6 @@
 ---
 source: borsh-derive/src/internals/deserialize/enums/mod.rs
-expression: actual
+expression: pretty_print_bounded(&bounded)
 ---
 #[automatically_derived]
 impl borsh::de::BorshDeserializeBounded for X {
@@ -39,7 +39,7 @@ impl borsh::de::EnumExtBounded for X {
         } else if variant_tag == 10 + 1 {
             X::F
         } else {
-            return Err(
+            return ::core::result::Result::Err(
                 borsh::io::Error::new(
                     borsh::io::ErrorKind::InvalidData,
                     borsh::__private::maybestd::format!(
@@ -48,6 +48,6 @@ impl borsh::de::EnumExtBounded for X {
                 ),
             )
         };
-        Ok(return_value)
+        ::core::result::Result::Ok(return_value)
     }
 }
