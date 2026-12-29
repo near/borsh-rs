@@ -59,6 +59,8 @@ mod indexmap {
     use core::hash::{BuildHasher, Hash};
 
     use crate::error::check_zst_bounded;
+    #[cfg(feature = "de_strict_order")]
+    use crate::io::{Error, ErrorKind};
     use crate::io::{Read, Result};
 
     use super::super::{decode_seq, size, BorshDeserializeBounded, Budget};
@@ -73,7 +75,17 @@ mod indexmap {
         fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
             check_zst_bounded::<K>()?;
             let vec = decode_seq::<(K, V), _>(reader, budget, size::index_map::<K, V>)?;
-            Ok(vec.into_iter().collect::<indexmap::IndexMap<K, V, S>>())
+            #[cfg(feature = "de_strict_order")]
+            let len = vec.len();
+            let map = vec.into_iter().collect::<indexmap::IndexMap<K, V, S>>();
+            #[cfg(feature = "de_strict_order")]
+            if map.len() != len {
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    crate::de::ERROR_DUPLICATE_KEYS,
+                ));
+            }
+            Ok(map)
         }
     }
 
@@ -86,7 +98,17 @@ mod indexmap {
         fn deserialize_bounded_alloc<R: Read>(reader: &mut R, budget: &mut Budget) -> Result<Self> {
             check_zst_bounded::<T>()?;
             let vec = decode_seq::<T, _>(reader, budget, size::index_map::<T, ()>)?;
-            Ok(vec.into_iter().collect::<indexmap::IndexSet<T, S>>())
+            #[cfg(feature = "de_strict_order")]
+            let len = vec.len();
+            let set = vec.into_iter().collect::<indexmap::IndexSet<T, S>>();
+            #[cfg(feature = "de_strict_order")]
+            if set.len() != len {
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    crate::de::ERROR_DUPLICATE_ITEMS,
+                ));
+            }
+            Ok(set)
         }
     }
 }

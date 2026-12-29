@@ -548,16 +548,17 @@ pub fn cases() -> Vec<Case> {
             ));
         }
 
-        // IndexMap keeps the first position and last value, even with `de_strict_order`.
+        // IndexMap keeps the first position and last value; `de_strict_order` rejects it.
         // Entries and indices are allocated for every input entry.
-        let n = INDEX_MAP_DUPLICATES.len();
-        let kept = index_map::<u64, u64>(n);
+        #[cfg(not(feature = "de_strict_order"))]
         cases.push(case_input::<IndexMap<u64, u64>>(
             "IndexMap<u64, u64> with a duplicate key".into(),
             to_vec(&INDEX_MAP_DUPLICATES.to_vec()).unwrap(),
-            kept,
-            single(kept),
-            Alloc::HashTable { entries: n },
+            index_map::<u64, u64>(INDEX_MAP_DUPLICATES.len()),
+            single(index_map::<u64, u64>(INDEX_MAP_DUPLICATES.len())),
+            Alloc::HashTable {
+                entries: INDEX_MAP_DUPLICATES.len(),
+            },
         ));
     }
 
