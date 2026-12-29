@@ -17,7 +17,7 @@ use crate::__private::maybestd::{
 use crate::error::check_zst_bounded;
 use crate::io::{Error, ErrorKind, Read, Result};
 
-use super::{ArrayDropGuard, BorshDeserialize, ERROR_NOT_ALL_BYTES_READ};
+use super::{ArrayDropGuard, BorshDeserialize, RecursionGuard, ERROR_NOT_ALL_BYTES_READ};
 
 mod budget;
 #[cfg(hash_collections)]
@@ -105,6 +105,8 @@ where
     if len == 0 {
         return Ok(Vec::new());
     }
+    // As in plain decoding, before `vec_from_reader_uncharged` too.
+    let _guard = RecursionGuard::enter()?;
     let n = charge_seq::<T>(budget, len, kept)?;
     if let Some(vec) = T::vec_from_reader_uncharged(len, reader)? {
         return Ok(vec);
@@ -391,6 +393,7 @@ where
         if size_of::<*const T>() == size_of::<*const ()>() {
             budget.charge_bytes(size_of::<U>())?;
         }
+        let _guard = RecursionGuard::enter()?;
         Ok(T::Owned::deserialize_bounded_alloc(reader, budget)?.into())
     }
 }

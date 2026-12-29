@@ -25,6 +25,10 @@ use crate::error::check_zst_de;
 #[cfg(feature = "unstable__bounded")]
 pub(crate) mod bounded;
 mod hint;
+mod recursion;
+
+use recursion::RecursionGuard;
+pub use recursion::DEFAULT_RECURSION_LIMIT;
 
 #[cfg(feature = "unstable__bounded")]
 pub use bounded::{
@@ -435,8 +439,12 @@ where
 
         let len = u32::deserialize_reader(reader)?;
         if len == 0 {
-            Ok(Vec::new())
-        } else if let Some(vec_bytes) = T::vec_from_reader(len, reader)? {
+            return Ok(Vec::new());
+        }
+        // Enter the guard before `vec_from_reader` too: an implementation of it can decode
+        // elements itself, and those may recurse.
+        let _guard = RecursionGuard::enter()?;
+        if let Some(vec_bytes) = T::vec_from_reader(len, reader)? {
             Ok(vec_bytes)
         } else {
             // TODO(16): return capacity allocation when we can safely do that.
@@ -813,6 +821,7 @@ where
     const ENCODES_TO_ZERO_BYTES: bool = zero_bytes::<T::Owned>();
 
     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
+        let _guard = RecursionGuard::enter()?;
         Ok(T::Owned::deserialize_reader(reader)?.into())
     }
 }
@@ -1135,4 +1144,121 @@ pub fn from_reader<R: Read, T: BorshDeserialize>(reader: &mut R) -> Result<T> {
         Err(f) if f.kind() == ErrorKind::UnexpectedEof => Ok(result),
         _ => Err(Error::new(ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ)),
     }
+}
+
+/// Deserializes an object from a slice of bytes, allowing values to be nested
+/// at most `limit` levels deep.
+///
+/// Behaves like [`from_slice`], which uses [`DEFAULT_RECURSION_LIMIT`]. See
+/// that constant for what counts as a level. Use this to accept data that
+/// legitimately nests deeper than the default, or to tighten the limit.
+/// A higher limit needs a correspondingly larger stack. Inside
+/// [`with_recursion_limit`] the lower of the two limits applies.
+///
+/// Only available with the `std` feature: without it nesting depth is not
+/// tracked. On Solana (`target_os = "solana"`) depth is not tracked either,
+/// and `limit` is ignored.
+/// # Example
+/// ```
+/// use borsh::de::from_slice_with_recursion_limit;
+///
+/// // 3 levels of `Box`.
+/// let encoded = 7u8.to_le_bytes();
+/// let decoded = from_slice_with_recursion_limit::<Box<Box<Box<u8>>>>(&encoded, 3).unwrap();
+/// assert_eq!(***decoded, 7);
+/// assert!(from_slice_with_recursion_limit::<Box<Box<Box<u8>>>>(&encoded, 2).is_err());
+/// ```
+#[cfg(feature = "std")]
+pub fn from_slice_with_recursion_limit<T: BorshDeserialize>(v: &[u8], limit: usize) -> Result<T> {
+    recursion::with_limit(limit, || from_slice(v))
+}
+
+/// Deserializes an object from a reader, allowing values to be nested at most
+/// `limit` levels deep.
+///
+/// Behaves like [`from_reader`], which uses [`DEFAULT_RECURSION_LIMIT`]. See
+/// [`from_slice_with_recursion_limit`] for details.
+///
+/// Only available with the `std` feature.
+#[cfg(feature = "std")]
+pub fn from_reader_with_recursion_limit<R: Read, T: BorshDeserialize>(
+    reader: &mut R,
+    limit: usize,
+) -> Result<T> {
+    recursion::with_limit(limit, || from_reader(reader))
+}
+
+/// Runs `f` with the nesting limit set to `limit`, and restores the previous
+/// limit afterwards, also when `f` fails or panics.
+///
+/// Use this to change the limit for decoding that [`from_slice_with_recursion_limit`]
+/// and [`from_reader_with_recursion_limit`] don't cover, such as decoding one
+/// value from the front of a longer buffer with [`BorshDeserialize::deserialize`],
+/// or bounded decoding (`with_recursion_limit(n, || from_slice_bounded(..))`).
+/// Levels already in use by an enclosing call still count towards `limit`.
+///
+/// Inside another call that sets a limit (this function or one of the
+/// `*_with_recursion_limit` functions), or inside a value that is already being
+/// decoded (for example from a hand-written impl under a `Box`), the lower of
+/// the two limits applies: a nested call can tighten the limit, but not raise it.
+///
+/// Only available with the `std` feature. On Solana (`target_os = "solana"`)
+/// depth is not tracked, and this just calls `f`.
+/// # Example
+/// ```
+/// use borsh::{de::with_recursion_limit, BorshDeserialize};
+///
+/// // 3 levels of `Box`, followed by the start of the next value.
+/// let data = [7u8, 1, 2];
+/// let mut buf = &data[..];
+/// let decoded = with_recursion_limit(3, || Box::<Box<Box<u8>>>::deserialize(&mut buf)).unwrap();
+/// assert_eq!(***decoded, 7);
+/// assert_eq!(buf, [1, 2]);
+/// ```
+#[cfg(feature = "std")]
+pub fn with_recursion_limit<T>(limit: usize, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    recursion::with_limit(limit, f)
+}
+
+/// Counts one level of nesting towards the recursion limit while `f` runs.
+///
+/// Every `Box<T>` and non-empty `Vec<T>` decoded by this crate's impls counts
+/// as a level (see [`DEFAULT_RECURSION_LIMIT`]). A hand-written
+/// [`BorshDeserialize`] (or `BorshDeserializeBounded`) impl that recurses
+/// without going through either, for example one that builds its own `Box`
+/// or `Rc` around a recursive `deserialize_reader` call, is not counted, so
+/// deeply nested input can overflow the stack. Call this once per level of
+/// such recursion, around the recursive call.
+///
+/// Returns the recursion limit error without calling `f` if the limit is
+/// already reached. Without the `std` feature, and on Solana, nesting depth
+/// is not tracked, and this just calls `f`.
+/// # Example
+/// ```
+/// use borsh::{de::with_nesting_level, io::{Read, Result}, BorshDeserialize};
+///
+/// /// A chain of links that is decoded by hand: `true` and the next link, or `false`.
+/// struct Chain(Option<Box<Chain>>);
+///
+/// impl BorshDeserialize for Chain {
+///     fn deserialize_reader<R: Read>(reader: &mut R) -> Result<Self> {
+///         if bool::deserialize_reader(reader)? {
+///             let next = with_nesting_level(|| Chain::deserialize_reader(reader))?;
+///             Ok(Chain(Some(Box::new(next))))
+///         } else {
+///             Ok(Chain(None))
+///         }
+///     }
+/// }
+///
+/// // 3 links after the first one.
+/// let data = [1u8, 1, 1, 0];
+/// assert!(borsh::from_slice::<Chain>(&data).is_ok());
+/// # #[cfg(feature = "std")]
+/// assert!(borsh::de::from_slice_with_recursion_limit::<Chain>(&data, 2).is_err());
+/// ```
+#[inline]
+pub fn with_nesting_level<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let _guard = RecursionGuard::enter()?;
+    f()
 }
