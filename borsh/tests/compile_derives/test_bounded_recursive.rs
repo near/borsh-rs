@@ -27,10 +27,25 @@ enum Tree<T> {
     Branch { label: String, children: Forest<T> },
 }
 
+macro_rules! vec_of {
+    ($ty:ty) => {
+        Vec<$ty>
+    };
+}
+
+/// Variants are decoded in place, so `Self` in a macro names the enum.
+#[allow(dead_code)]
+#[derive(BorshDeserializeBounded)]
+enum MacroTree {
+    Leaf(u8),
+    Node(vec_of!(Self)),
+}
+
 #[allow(dead_code)]
 fn instantiations() {
     fn check<T: BorshDeserializeBounded>() {}
 
     check::<List<String>>();
     check::<Forest<u8>>();
+    check::<MacroTree>();
 }
