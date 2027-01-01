@@ -10,16 +10,19 @@ mod old {
 
     #[deprecated]
     #[derive(borsh::BorshSerialize, borsh::BorshDeserialize)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     pub struct Old(pub u8);
 }
 
 #[allow(deprecated)]
 #[derive(BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 pub struct UsesDeprecated {
     x: old::Old,
 }
 
 #[derive(BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 pub struct UsesDeprecatedField {
     #[allow(deprecated)]
     x: old::Old,
@@ -27,6 +30,7 @@ pub struct UsesDeprecatedField {
 
 #[allow(unused_parens, unused_qualifications)]
 #[derive(BorshSerialize, BorshDeserialize)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 pub struct QualifiedAndParenthesized {
     x: core::primitive::u8,
     y: (u8),
@@ -40,9 +44,11 @@ mod forbidden {
     use borsh::{BorshDeserialize, BorshSerialize};
 
     #[derive(Clone, BorshSerialize, BorshDeserialize)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     pub struct Plain(u8, Box<u16>, [u8; 2]);
 
     #[derive(Clone, BorshSerialize, BorshDeserialize)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     pub struct Nested<T: Clone> {
         a: Vec<Plain>,
         b: Option<Box<Self>>,
@@ -60,9 +66,11 @@ mod caller_names {
     pub const __borsh_struct: usize = 0;
 
     #[derive(BorshSerialize, BorshDeserialize)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     pub struct UsesConstant(pub u8, pub [u8; __borsh_struct]);
 
     #[derive(BorshSerialize, BorshDeserialize)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     pub struct ConstParameter<const __borsh_struct: usize>(pub [u8; __borsh_struct]);
 
     #[test]

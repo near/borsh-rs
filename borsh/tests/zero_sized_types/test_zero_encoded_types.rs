@@ -25,6 +25,9 @@ use hashbrown::{HashMap, HashSet};
 use borsh::{error::ERROR_ZST_FORBIDDEN, from_slice, io::ErrorKind, to_vec};
 use borsh::{BorshDeserialize, BorshSerialize};
 
+#[cfg(feature = "derive")]
+use crate::common_macro::assert_zst_rejected_first;
+
 /// a length prefix of 2^27 elements, the 4 bytes `00 00 00 08`
 const LARGE_LENGTH_PREFIX: [u8; 4] = [0, 0, 0, 8];
 
@@ -96,6 +99,20 @@ where
     let encoded = to_vec(&value).unwrap();
     assert_eq!(from_slice::<Vec<T>>(&encoded).unwrap(), value);
 }
+
+/// `assert_roundtrip`, and bounded decoding of the encoding matches plain decoding
+#[cfg(all(feature = "derive", feature = "unstable__bounded"))]
+#[track_caller]
+fn assert_roundtrip_and_parity<T>(value: Vec<T>)
+where
+    T: BorshSerialize + BorshDeserialize + borsh::BorshDeserializeBounded + Debug + PartialEq,
+{
+    crate::common_macro::assert_bounded_parity::<Vec<T>>(&to_vec(&value).unwrap());
+    assert_roundtrip(value);
+}
+
+#[cfg(all(feature = "derive", not(feature = "unstable__bounded")))]
+use assert_roundtrip as assert_roundtrip_and_parity;
 
 #[test]
 fn test_box() {
@@ -256,23 +273,28 @@ mod rc {
 
         /// a field type that mentions the name of the struct, without any recursion
         #[derive(BorshSerialize, BorshDeserialize, Debug)]
+        #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
         struct Packet(inner::Packet);
 
         #[derive(BorshSerialize, BorshDeserialize, Debug)]
+        #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
         struct MarkerPacket(Rc<()>, PhantomData<Self>);
 
         #[test]
         fn test_field_types_mentioning_the_struct() {
             assert_sequences_rejected(|| Packet(Rc::new(())));
             assert_sequences_rejected(|| MarkerPacket(Rc::new(()), PhantomData));
+            assert_zst_rejected_first::<Vec<Packet>>();
+            assert_zst_rejected_first::<Vec<MarkerPacket>>();
         }
 
         #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+        #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
         struct RcNode(Rc<Option<RcNode>>, u8);
 
         #[test]
         fn test_recursive_through_rc_with_finite_values() {
-            assert_roundtrip(vec![RcNode(Rc::new(Some(RcNode(Rc::new(None), 2))), 1)]);
+            assert_roundtrip_and_parity(vec![RcNode(Rc::new(Some(RcNode(Rc::new(None), 2))), 1)]);
         }
     }
 }
@@ -284,9 +306,11 @@ mod derived {
     #[derive(
         BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash,
     )]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Wrapper(Box<()>);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Named {
         a: Box<()>,
         b: (),
@@ -294,12 +318,15 @@ mod derived {
     }
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Nested(Wrapper, Named, Box<Wrapper>);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Generic<T>(T);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct GenericWhere<T>
     where
         T: Clone,
@@ -308,12 +335,14 @@ mod derived {
     }
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Skipped {
         #[borsh(skip)]
         x: u64,
     }
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct PartlySkipped {
         a: Box<()>,
         #[borsh(skip)]
@@ -321,17 +350,21 @@ mod derived {
     }
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Unit;
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct WithBytes(Box<()>, u8);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     enum SingleVariant {
         A,
     }
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     enum OnlyZeroEncodedFields {
         A(Box<()>),
         B { x: () },
@@ -359,6 +392,12 @@ mod derived {
         });
         assert_sequences_rejected(|| Box::new(Unit));
         assert_sequences_rejected(|| Box::new(Wrapper(Box::new(()))));
+        assert_zst_rejected_first::<Vec<Wrapper>>();
+        assert_zst_rejected_first::<BTreeMap<Wrapper, u8>>();
+        assert_zst_rejected_first::<Vec<Named>>();
+        assert_zst_rejected_first::<Vec<Nested>>();
+        assert_zst_rejected_first::<Vec<Box<Unit>>>();
+        assert_zst_rejected_first::<Vec<Box<Wrapper>>>();
     }
 
     #[test]
@@ -368,8 +407,11 @@ mod derived {
         assert_sequences_rejected(|| GenericWhere {
             value: Box::new(()),
         });
-        assert_roundtrip(vec![Generic(Box::new(1u8))]);
-        assert_roundtrip(vec![GenericWhere {
+        assert_zst_rejected_first::<Vec<Generic<Box<()>>>>();
+        assert_zst_rejected_first::<Vec<Generic<Generic<Wrapper>>>>();
+        assert_zst_rejected_first::<Vec<GenericWhere<()>>>();
+        assert_roundtrip_and_parity(vec![Generic(Box::new(1u8))]);
+        assert_roundtrip_and_parity(vec![GenericWhere {
             value: Box::new(String::from("a")),
         }]);
     }
@@ -382,38 +424,44 @@ mod derived {
             a: Box::new(()),
             b: 1,
         });
+        assert_zst_rejected_first::<Vec<Skipped>>();
+        assert_zst_rejected_first::<Vec<PartlySkipped>>();
     }
 
     #[test]
     fn test_derived_legitimate() {
-        assert_roundtrip(vec![WithBytes(Box::new(()), 1)]);
-        assert_roundtrip(vec![
+        assert_roundtrip_and_parity(vec![WithBytes(Box::new(()), 1)]);
+        assert_roundtrip_and_parity(vec![
             OnlyZeroEncodedFields::A(Box::new(())),
             OnlyZeroEncodedFields::B { x: () },
         ]);
         // an enum encodes its tag, so a `Box` of a single-variant fieldless enum is fine
-        assert_roundtrip(vec![Box::new(SingleVariant::A)]);
+        assert_roundtrip_and_parity(vec![Box::new(SingleVariant::A)]);
     }
 
     /// recursive, inhabited and zero-encoded: `ZeroArray(Box::new(()), [])`
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct ZeroArray(Box<()>, [Box<ZeroArray>; 0]);
 
     /// mutually recursive through an empty array, inhabited and not zero-encoded
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct MutualA(Box<MutualB>);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct MutualB([Box<MutualA>; 0], u8);
 
     #[test]
     fn test_derived_recursive_through_empty_array() {
         assert_sequences_rejected(|| ZeroArray(Box::new(()), []));
-        assert_roundtrip(vec![
+        assert_zst_rejected_first::<Vec<ZeroArray>>();
+        assert_roundtrip_and_parity(vec![
             MutualA(Box::new(MutualB([], 7))),
             MutualA(Box::new(MutualB([], 8))),
         ]);
-        assert_roundtrip(vec![MutualB([], 7)]);
+        assert_roundtrip_and_parity(vec![MutualB([], 7)]);
     }
 
     // recursive types with finite values go through a type that doesn't forward
@@ -421,18 +469,23 @@ mod derived {
     // whatever the field order
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct OptionNode(Option<Box<OptionNode>>, u8);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct BoxedOptionNode(Box<Option<BoxedOptionNode>>, u8);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct Tree(Vec<Tree>);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     struct BoxedSliceTree(Box<[BoxedSliceTree]>);
 
     #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     enum List {
         Nil,
         Cons(Box<List>, u8),
@@ -440,19 +493,19 @@ mod derived {
 
     #[test]
     fn test_derived_recursive_with_finite_values() {
-        assert_roundtrip(vec![
+        assert_roundtrip_and_parity(vec![
             OptionNode(Some(Box::new(OptionNode(None, 2))), 1),
             OptionNode(None, 3),
         ]);
-        assert_roundtrip(vec![BoxedOptionNode(
+        assert_roundtrip_and_parity(vec![BoxedOptionNode(
             Box::new(Some(BoxedOptionNode(Box::new(None), 2))),
             1,
         )]);
-        assert_roundtrip(vec![Tree(vec![Tree(vec![])]), Tree(vec![])]);
-        assert_roundtrip(vec![BoxedSliceTree(Box::new([BoxedSliceTree(Box::new(
+        assert_roundtrip_and_parity(vec![Tree(vec![Tree(vec![])]), Tree(vec![])]);
+        assert_roundtrip_and_parity(vec![BoxedSliceTree(Box::new([BoxedSliceTree(Box::new(
             [],
         ))]))]);
-        assert_roundtrip(vec![List::Cons(Box::new(List::Nil), 1), List::Nil]);
+        assert_roundtrip_and_parity(vec![List::Cons(Box::new(List::Nil), 1), List::Nil]);
     }
 
     // a const expression in a field type must resolve as the user wrote it: `$n` is the
@@ -461,6 +514,7 @@ mod derived {
         ($n:ident) => {
             #[allow(unused_variables)]
             #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+            #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
             struct LenFromCaller(
                 Box<
                     [u8; {
@@ -473,6 +527,7 @@ mod derived {
 
             #[allow(unused_variables)]
             #[derive(BorshSerialize, BorshDeserialize, Debug, Clone, PartialEq)]
+            #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
             struct LenFromCallerNonZero(
                 Box<
                     [u8; {
@@ -489,19 +544,29 @@ mod derived {
     #[test]
     fn test_derived_const_expression_hygiene() {
         assert_sequences_rejected(|| LenFromCaller(Box::new([])));
-        assert_roundtrip(vec![LenFromCallerNonZero(Box::new([7]))]);
+        assert_zst_rejected_first::<Vec<LenFromCaller>>();
+        assert_roundtrip_and_parity(vec![LenFromCallerNonZero(Box::new([7]))]);
     }
 
     /// the derived constant must not borrow fields: a reference to a packed field doesn't compile
     #[derive(BorshDeserialize)]
+    #[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
     #[repr(C, packed)]
     struct Packed(u32);
 
     #[test]
     fn test_derived_packed() {
-        let decoded = from_slice::<Vec<Packed>>(&[1, 0, 0, 0, 7, 0, 0, 0]).unwrap();
+        let input = [1, 0, 0, 0, 7, 0, 0, 0];
+        let decoded = from_slice::<Vec<Packed>>(&input).unwrap();
         let value = decoded[0].0;
         assert_eq!(value, 7);
+        #[cfg(feature = "unstable__bounded")]
+        {
+            let budget = &mut borsh::Budget::from_bytes(usize::MAX);
+            let decoded = borsh::from_slice_bounded::<Vec<Packed>>(&input, budget).unwrap();
+            let value = decoded[0].0;
+            assert_eq!(value, 7);
+        }
     }
 
     #[test]
@@ -510,5 +575,6 @@ mod derived {
         // although it encodes a tag byte
         assert_zst_error(from_slice::<Vec<SingleVariant>>(&LARGE_LENGTH_PREFIX));
         assert_zst_error(to_vec(&vec![SingleVariant::A]));
+        assert_zst_rejected_first::<Vec<SingleVariant>>();
     }
 }

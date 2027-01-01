@@ -1,0 +1,32 @@
+---
+source: borsh-derive/src/internals/deserialize/structs/mod.rs
+expression: actual
+---
+#[automatically_derived]
+impl borsh::de::BorshDeserializeBounded for A {
+    const ENCODES_TO_ZERO_BYTES: bool = {
+        const fn __borsh_struct() {}
+        __borsh_struct();
+        borsh::__private::field_encodes_to_zero_bytes_bounded(|__borsh_struct: &Self| {
+            ::core::ptr::addr_of!(__borsh_struct.x)
+        })
+            && borsh::__private::field_encodes_to_zero_bytes_bounded(|
+                __borsh_struct: &Self|
+            ::core::ptr::addr_of!(__borsh_struct.y))
+    };
+    fn deserialize_bounded_alloc<__R: borsh::io::Read>(
+        reader: &mut __R,
+        __budget: &mut borsh::de::Budget,
+    ) -> ::core::result::Result<Self, borsh::io::Error> {
+        Ok(Self {
+            x: borsh::BorshDeserializeBounded::deserialize_bounded_alloc(
+                reader,
+                __budget,
+            )?,
+            y: borsh::BorshDeserializeBounded::deserialize_bounded_alloc(
+                reader,
+                __budget,
+            )?,
+        })
+    }
+}

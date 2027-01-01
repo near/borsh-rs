@@ -16,6 +16,10 @@ pub use borsh_derive::BorshSchema;
 #[cfg(feature = "derive")]
 pub use borsh_derive::BorshDeserialize;
 
+#[doc = include_str!("../docs/rustdoc_include/borsh_deserialize_bounded.md")]
+#[cfg(all(feature = "derive", feature = "unstable__bounded"))]
+pub use borsh_derive::BorshDeserializeBounded;
+
 #[doc = include_str!("../docs/rustdoc_include/borsh_serialize.md")]
 #[cfg(feature = "derive")]
 pub use borsh_derive::BorshSerialize;
@@ -98,6 +102,17 @@ pub mod __private {
     /// `ENCODES_TO_ZERO_BYTES` of a field's type, read lazily; the derives pass an accessor of
     /// the field, `|s: &Self| addr_of!(s.field)`, so that they don't have to paste the field's type
     pub const fn field_encodes_to_zero_bytes_ser<S: ?Sized, T: crate::BorshSerialize + ?Sized>(
+        _field: fn(&S) -> *const T,
+    ) -> bool {
+        T::ENCODES_TO_ZERO_BYTES
+    }
+
+    /// Bounded twin of `field_encodes_to_zero_bytes_de`
+    #[cfg(feature = "unstable__bounded")]
+    pub const fn field_encodes_to_zero_bytes_bounded<
+        S: ?Sized,
+        T: crate::BorshDeserializeBounded,
+    >(
         _field: fn(&S) -> *const T,
     ) -> bool {
         T::ENCODES_TO_ZERO_BYTES

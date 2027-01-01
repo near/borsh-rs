@@ -154,6 +154,11 @@ pub use bounded_helpers::*;
 #[allow(unused)]
 pub fn assert_bounded_parity<T>(_buf: &[u8]) {}
 
+/// A no-op without `unstable__bounded`, so the fixtures can call it unconditionally.
+#[cfg(not(feature = "unstable__bounded"))]
+#[allow(unused)]
+pub fn assert_zst_rejected_first<T>() {}
+
 #[cfg(feature = "unstable__bounded")]
 #[allow(unused)]
 mod bounded_helpers {
@@ -162,9 +167,11 @@ mod bounded_helpers {
 
     use alloc::string::ToString;
     use alloc::{vec, vec::Vec};
+    use core::any::type_name;
     use core::fmt::{Debug, Display};
 
     use borsh::de::Budget;
+    use borsh::error::ERROR_ZST_FORBIDDEN;
     use borsh::io::{Error, ErrorKind, Read, Result};
     use borsh::{BorshDeserialize, BorshDeserializeBounded};
 
@@ -289,6 +296,34 @@ mod bounded_helpers {
                 &mut Budget::from_bytes(PARITY_LIMIT),
             );
             check(input, "one byte per read", plain, bounded);
+        }
+    }
+
+    /// The ZST error comes before the length is read and before anything is charged.
+    #[track_caller]
+    pub fn assert_zst_rejected_first<T>()
+    where
+        T: BorshDeserialize + BorshDeserializeBounded + Debug,
+    {
+        let expected = (ErrorKind::InvalidData, ERROR_ZST_FORBIDDEN.to_string());
+        for input in [&[][..], &[0xff, 0xff, 0xff, 0xff][..]] {
+            let plain = borsh::from_slice::<T>(input).unwrap_err();
+            assert_eq!(
+                (plain.kind(), plain.to_string()),
+                expected,
+                "{}",
+                type_name::<T>()
+            );
+            let mut rest = input;
+            let bounded =
+                T::deserialize_bounded_alloc(&mut rest, &mut Budget::from_bytes(0)).unwrap_err();
+            assert_eq!(
+                (bounded.kind(), bounded.to_string()),
+                expected,
+                "{}",
+                type_name::<T>()
+            );
+            assert_eq!(rest.len(), input.len(), "{}", type_name::<T>());
         }
     }
 }

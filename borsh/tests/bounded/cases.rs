@@ -132,6 +132,11 @@ pub fn btree_nodes<K, V>(n: usize) -> usize {
     leaves * leaf + internals * internal
 }
 
+/// The entries and index table of an `IndexMap<K, V>` of `n` entries; sets use `V = ()`.
+pub fn index_map<K, V>(n: usize) -> usize {
+    n * size_of::<(usize, K, V)>() + table(size_of::<usize>(), n)
+}
+
 /// The `Rc`/`Arc` block: two counts of type `C`, then `size` bytes aligned to `align`.
 pub fn rc_block<C>(size: usize, align: usize) -> usize {
     let counts = 2 * size_of::<C>();
@@ -166,9 +171,66 @@ impl BorshDeserializeBounded for Aligned64 {
     }
 }
 
+#[cfg(feature = "derive")]
+pub mod derived {
+    use alloc::{boxed::Box, string::String, vec, vec::Vec};
+
+    use borsh::{BorshDeserialize, BorshDeserializeBounded, BorshSerialize};
+
+    #[derive(
+        BorshSerialize, BorshDeserialize, BorshDeserializeBounded, Clone, Debug, PartialEq,
+    )]
+    pub enum Action {
+        Small(u8),
+        Big(Box<[u64; 4]>),
+    }
+
+    /// Skipped fields' `Default` allocations are not charged.
+    #[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, Debug, PartialEq)]
+    pub struct Record {
+        pub id: u64,
+        pub numbers: Vec<u32>,
+        pub digest: Box<[u8; 16]>,
+        #[borsh(skip)]
+        pub cache: Vec<u8>,
+        pub name: String,
+    }
+
+    #[derive(BorshSerialize, BorshDeserialize, BorshDeserializeBounded, Debug, PartialEq)]
+    pub enum Tree {
+        Leaf(u32),
+        Node(Vec<Self>),
+    }
+
+    /// Charges for eight child slots; the final allocation holds one child.
+    pub fn tree() -> Tree {
+        use Tree::{Leaf, Node};
+        Node(vec![
+            Leaf(1),
+            Node(vec![]),
+            Node(vec![Leaf(2), Leaf(3)]),
+            Node(vec![Node(vec![Leaf(4)])]),
+        ])
+    }
+}
+
 /// The collection sizes around the thresholds of the formulas.
 pub const BOUNDARY_SIZES: [usize; 22] = [
     1, 2, 3, 4, 7, 8, 11, 12, 14, 15, 20, 21, 23, 24, 28, 29, 47, 48, 143, 144, 1000, 0,
+];
+
+/// Nine entries with eight distinct keys.
+#[cfg(feature = "indexmap")]
+pub const INDEX_MAP_DUPLICATES: [(u64, u64); 9] = [
+    (3, 30),
+    (1, 10),
+    (2, 20),
+    (1, 11),
+    (4, 40),
+    (5, 50),
+    (6, 60),
+    (7, 70),
+    (8, 80),
 ];
 
 pub fn cases() -> Vec<Case> {
@@ -402,6 +464,19 @@ pub fn cases() -> Vec<Case> {
         }
     }
 
+    // Entries that allocate: the table, then 36 key and 72 value bytes.
+    #[cfg(any(feature = "std", feature = "hashbrown"))]
+    cases.push(case(
+        "HashMap<String, Vec<u8>> of 8".into(),
+        &(1..=8)
+            .map(|i| ("k".repeat(i), vec![7u8; 2 * i]))
+            .collect::<HashMap<_, _>>(),
+        table(size_of::<(String, Vec<u8>)>(), 8) + 36 + 72,
+        // The last key is the longest; its value is the last charge.
+        single(16),
+        Alloc::HashTable { entries: 8 },
+    ));
+
     // Charges are not refunded: a value dropped for a duplicate key stays charged.
     #[cfg(not(feature = "de_strict_order"))]
     cases.push(case_input::<BTreeMap<u64, Vec<u8>>>(
@@ -440,6 +515,48 @@ pub fn cases() -> Vec<Case> {
             to_vec(&entries.to_vec()).unwrap(),
             table(16, n),
             single(table(16, n)),
+            Alloc::HashTable { entries: n },
+        ));
+    }
+
+    #[cfg(feature = "indexmap")]
+    {
+        use indexmap::{IndexMap, IndexSet};
+
+        // The index table doubles from 16 to 32 buckets at 15 entries.
+        for n in [1, 14, 15, 1000, 0] {
+            let map = (0..n as u64)
+                .map(|k| (k, k * 7))
+                .collect::<IndexMap<_, _>>();
+            let kept = if n == 0 { 0 } else { index_map::<u64, u64>(n) };
+            cases.push(case(
+                format!("IndexMap<u64, u64> of {}", n),
+                &map,
+                kept,
+                seq_below::<IndexMap<u64, u64>>(n, kept),
+                Alloc::HashTable { entries: n },
+            ));
+
+            let set = (0..n as u32).collect::<IndexSet<_>>();
+            let kept = if n == 0 { 0 } else { index_map::<u32, ()>(n) };
+            cases.push(case(
+                format!("IndexSet<u32> of {}", n),
+                &set,
+                kept,
+                seq_below::<IndexSet<u32>>(n, kept),
+                Alloc::HashTable { entries: n },
+            ));
+        }
+
+        // IndexMap keeps the first position and last value, even with `de_strict_order`.
+        // Entries and indices are allocated for every input entry.
+        let n = INDEX_MAP_DUPLICATES.len();
+        let kept = index_map::<u64, u64>(n);
+        cases.push(case_input::<IndexMap<u64, u64>>(
+            "IndexMap<u64, u64> with a duplicate key".into(),
+            to_vec(&INDEX_MAP_DUPLICATES.to_vec()).unwrap(),
+            kept,
+            single(kept),
             Alloc::HashTable { entries: n },
         ));
     }
@@ -515,6 +632,124 @@ pub fn cases() -> Vec<Case> {
                 &(0..10).map(|_| Arc::new(7u64)).collect::<Vec<_>>(),
                 10 * p + 10 * arc(8, 8),
                 single(arc(8, 8) - 8),
+                Alloc::Exact,
+            ),
+        ]);
+    }
+
+    // Converting the decoded vector into a byte string reuses its buffer.
+    #[cfg(feature = "bytes")]
+    {
+        use bytes::{Bytes, BytesMut};
+
+        cases.extend([
+            case(
+                "Bytes of 1 MiB + 1".into(),
+                &Bytes::from(vec![7u8; MIB + 1]),
+                MIB + 1,
+                single(MIB + 1),
+                Alloc::Exact,
+            ),
+            case(
+                "empty BytesMut".into(),
+                &BytesMut::new(),
+                0,
+                single(size_of::<BytesMut>()),
+                Alloc::Exact,
+            ),
+        ]);
+        // At the cautious start, one byte past it, and past several doublings.
+        for n in [4096, 4097, MIB + 1] {
+            cases.push(case(
+                format!("BytesMut of {}", n),
+                &BytesMut::from(&vec![7u8; n][..]),
+                n,
+                single(n),
+                Alloc::Exact,
+            ));
+        }
+    }
+    #[cfg(feature = "ascii")]
+    cases.push(case(
+        "AsciiString of 1 MiB + 1".into(),
+        &ascii::AsciiString::from_ascii(vec![b'a'; MIB + 1]).unwrap(),
+        MIB + 1,
+        single(MIB + 1),
+        Alloc::Exact,
+    ));
+
+    #[cfg(feature = "ascii")]
+    cases.push(case(
+        "AsciiChar".into(),
+        &ascii::AsciiChar::A,
+        0,
+        single(size_of::<ascii::AsciiChar>()),
+        Alloc::Exact,
+    ));
+    #[cfg(feature = "uuid")]
+    cases.push(case(
+        "Uuid".into(),
+        &uuid::Uuid::from_bytes([7; 16]),
+        0,
+        single(size_of::<uuid::Uuid>()),
+        Alloc::Exact,
+    ));
+    #[cfg(feature = "bson")]
+    cases.push(case(
+        "ObjectId".into(),
+        &bson::oid::ObjectId::from_bytes([7; 12]),
+        0,
+        single(size_of::<bson::oid::ObjectId>()),
+        Alloc::Exact,
+    ));
+
+    #[cfg(feature = "derive")]
+    {
+        use derived::{tree, Action, Record, Tree};
+        let action = size_of::<Action>();
+        let big = || Action::Big(Box::new([7u64; 4]));
+        cases.extend([
+            case(
+                "derived Vec<Action> of 100 boxed variants".into(),
+                &vec![big(); 100],
+                100 * action + 100 * 32,
+                Some((32, 31)),
+                Alloc::Exact,
+            ),
+            case(
+                "derived Vec<Action> of 50 small and 50 boxed".into(),
+                &(0..100u8)
+                    .map(|i| if i % 2 == 0 { Action::Small(i) } else { big() })
+                    .collect::<Vec<_>>(),
+                100 * action + 50 * 32,
+                Some((32, 31)),
+                Alloc::Exact,
+            ),
+            case(
+                "derived Action::Small".into(),
+                &Action::Small(7),
+                0,
+                single(action),
+                Alloc::Exact,
+            ),
+            case(
+                "derived struct with a skipped Vec".into(),
+                &Record {
+                    id: 7,
+                    numbers: vec![1, 2, 3],
+                    digest: Box::new([7; 16]),
+                    cache: vec![9; 100],
+                    name: "x".repeat(500),
+                },
+                12 + 16 + 500,
+                single(500),
+                Alloc::Exact,
+            ),
+            case(
+                "derived recursive enum".into(),
+                &tree(),
+                8 * size_of::<Tree>(),
+                single(size_of::<Tree>()),
                 Alloc::Exact,
             ),
         ]);

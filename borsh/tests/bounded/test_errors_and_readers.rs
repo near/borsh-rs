@@ -27,7 +27,7 @@ use borsh::{
 
 use super::cases::MIB;
 use super::common::{assert_same_outcome, error_of, ERROR_UNEXPECTED_LENGTH_OF_INPUT};
-use crate::common_macro::{limit_exceeded, PARITY_LIMIT};
+use crate::common_macro::{assert_zst_rejected_first, limit_exceeded, PARITY_LIMIT};
 
 const ERROR_NOT_ALL_BYTES_READ: &str = "Not all bytes read";
 
@@ -106,27 +106,6 @@ impl Read for FailAfter<'_> {
     }
 }
 
-/// The ZST error comes before the length is read and before anything is charged.
-#[track_caller]
-fn assert_zst_rejected_first<T>()
-where
-    T: BorshDeserialize + BorshDeserializeBounded + Debug,
-{
-    let expected = (ErrorKind::InvalidData, ERROR_ZST_FORBIDDEN.to_string());
-    for input in [&[][..], &[0xff, 0xff, 0xff, 0xff][..]] {
-        assert_eq!(
-            error_of(from_slice::<T>(input)),
-            expected,
-            "{}",
-            type_name::<T>()
-        );
-        let mut reader = super::common::CountingReader::new(input);
-        let bounded = T::deserialize_bounded_alloc(&mut reader, &mut Budget::from_bytes(0));
-        assert_eq!(error_of(bounded), expected, "{}", type_name::<T>());
-        assert_eq!(reader.consumed, 0, "{}", type_name::<T>());
-    }
-}
-
 #[test]
 fn test_zero_sized_elements_are_rejected_first() {
     use alloc::boxed::Box;
@@ -140,6 +119,8 @@ fn test_zero_sized_elements_are_rejected_first() {
     assert_zst_rejected_first::<BTreeMap<(), u8>>();
     #[cfg(hash_collections)]
     assert_zst_rejected_first::<HashMap<(), u8>>();
+    #[cfg(feature = "indexmap")]
+    assert_zst_rejected_first::<indexmap::IndexMap<(), u8>>();
     #[cfg(feature = "rc")]
     assert_zst_rejected_first::<alloc::rc::Rc<[()]>>();
 }
@@ -307,6 +288,30 @@ fn test_byte_vector_read_windows() {
     }
 }
 
+/// `Bytes` and `AsciiString` use the `u8` vector hook and must preserve its read windows.
+#[cfg(any(feature = "bytes", feature = "ascii"))]
+#[track_caller]
+fn assert_byte_vector_read_windows<T>(value: &T)
+where
+    T: BorshSerialize + BorshDeserialize + BorshDeserializeBounded + PartialEq + Debug,
+{
+    let input = to_vec(value).unwrap();
+    assert_eq!(input.len(), 4 + MIB + 1);
+    let (result, trace) = traced::<T>(&input, usize::MAX);
+    // `assert!` rather than `assert_eq!`, so a failure does not print megabytes.
+    assert!(&result.unwrap() == value);
+    assert_eq!(trace, vec![4, MIB, 1, 1]);
+}
+
+#[cfg(any(feature = "bytes", feature = "ascii"))]
+#[test]
+fn test_byte_strings_read_like_byte_vectors() {
+    #[cfg(feature = "bytes")]
+    assert_byte_vector_read_windows(&bytes::Bytes::from(vec![7u8; MIB + 1]));
+    #[cfg(feature = "ascii")]
+    assert_byte_vector_read_windows(&ascii::AsciiString::from_ascii(vec![b'a'; MIB + 1]).unwrap());
+}
+
 #[test]
 fn test_byte_array_read_sequence() {
     let (result, trace) = traced::<[u8; 100]>(&[7; 100], usize::MAX);
@@ -422,23 +427,25 @@ where
     T: BorshSerialize + BorshDeserialize + BorshDeserializeBounded + PartialEq + Debug,
 {
     let input = to_vec(value).unwrap();
-    for at in 0..=input.len() + 1 {
-        let result = failing::<T>(&input, at, ErrorKind::Other);
-        let context = format!("{:?} failing after {} bytes", value, at);
-        match at.cmp(&input.len()) {
-            Ordering::Less => assert_eq!(
-                error_of(result),
-                (ErrorKind::Other, "custom failure".to_string()),
-                "{}",
-                context
-            ),
-            Ordering::Equal => assert_eq!(
-                error_of(result),
-                (ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ.to_string()),
-                "{}",
-                context
-            ),
-            Ordering::Greater => assert_eq!(&result.unwrap(), value, "{}", context),
+    for kind in [ErrorKind::Other, ErrorKind::ConnectionAborted] {
+        for at in 0..=input.len() + 1 {
+            let result = failing::<T>(&input, at, kind);
+            let context = format!("{:?} failing with {:?} after {} bytes", value, kind, at);
+            match at.cmp(&input.len()) {
+                Ordering::Less => assert_eq!(
+                    error_of(result),
+                    (kind, "custom failure".to_string()),
+                    "{}",
+                    context
+                ),
+                Ordering::Equal => assert_eq!(
+                    error_of(result),
+                    (ErrorKind::InvalidData, ERROR_NOT_ALL_BYTES_READ.to_string()),
+                    "{}",
+                    context
+                ),
+                Ordering::Greater => assert_eq!(&result.unwrap(), value, "{}", context),
+            }
         }
     }
 }
@@ -478,6 +485,47 @@ fn test_reader_failing_with_unexpected_eof() {
             );
         } else {
             assert_eq!(result.unwrap(), bytes, "at {}", at);
+        }
+    }
+}
+
+/// `BytesMut` reads one byte at a time through `read_exact`, which retries interruptions
+/// and handles errors through the `u8` decoder.
+#[cfg(feature = "bytes")]
+#[test]
+fn test_bytes_mut_reads_like_plain() {
+    use bytes::BytesMut;
+
+    for n in [0, 5] {
+        let value = BytesMut::from(&vec![7u8; n][..]);
+        let (result, trace) = traced::<BytesMut>(&to_vec(&value).unwrap(), usize::MAX);
+        assert_eq!(result.unwrap(), value, "{} bytes", n);
+        // The length prefix, one call per byte, then the check for trailing bytes.
+        let expected = [&[4][..], &vec![1; n][..], &[1][..]].concat();
+        assert_eq!(trace, expected, "{} bytes", n);
+    }
+
+    let value = BytesMut::from(&[1u8, 2, 3][..]);
+    assert_interruptions(&value, 0..0);
+    assert_reader_failures(&value);
+
+    // Unlike the byte loop of `Vec<u8>`, the `u8` decoder turns `UnexpectedEof` into
+    // "Unexpected length of input", also between the bytes.
+    let input = to_vec(&value).unwrap();
+    for at in 0..=input.len() {
+        let result = failing::<BytesMut>(&input, at, ErrorKind::UnexpectedEof);
+        if at < input.len() {
+            assert_eq!(
+                error_of(result),
+                (
+                    ErrorKind::InvalidData,
+                    ERROR_UNEXPECTED_LENGTH_OF_INPUT.to_string()
+                ),
+                "at {}",
+                at
+            );
+        } else {
+            assert_eq!(result.unwrap(), value, "at {}", at);
         }
     }
 }

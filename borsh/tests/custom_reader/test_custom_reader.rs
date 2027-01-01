@@ -1,5 +1,7 @@
 use borsh::{from_reader, to_vec, BorshDeserialize, BorshSerialize};
 
+use crate::common_macro::assert_bounded_parity;
+
 use alloc::{
     string::{String, ToString},
     vec::Vec,
@@ -8,7 +10,8 @@ use alloc::{
 const ERROR_NOT_ALL_BYTES_READ: &str = "Not all bytes read";
 const ERROR_UNEXPECTED_LENGTH_OF_INPUT: &str = "Unexpected length of input";
 
-#[derive(BorshSerialize, BorshDeserialize, Debug)]
+#[derive(BorshSerialize, BorshDeserialize, Debug, PartialEq)]
+#[cfg_attr(feature = "unstable__bounded", derive(borsh::BorshDeserializeBounded))]
 struct Serializable {
     item1: i32,
     item2: String,
@@ -28,6 +31,7 @@ fn test_custom_reader() {
         read_index: 0,
     };
     let de: Serializable = BorshDeserialize::deserialize_reader(&mut reader).unwrap();
+    assert_bounded_parity::<Serializable>(&reader.data);
     assert_eq!(de.item1, s.item1);
     assert_eq!(de.item2, s.item2);
     assert_eq!(de.item3, s.item3);
@@ -52,6 +56,7 @@ fn test_custom_reader_with_insufficient_data() {
             .to_string(),
         ERROR_UNEXPECTED_LENGTH_OF_INPUT
     );
+    assert_bounded_parity::<Serializable>(&reader.data);
 }
 
 #[test]
@@ -73,6 +78,7 @@ fn test_custom_reader_with_too_much_data() {
             .to_string(),
         ERROR_NOT_ALL_BYTES_READ
     );
+    assert_bounded_parity::<Serializable>(&reader.data);
 }
 
 struct CustomReader {
@@ -102,6 +108,7 @@ fn test_custom_reader_that_doesnt_fill_slices() {
         read_index: 0,
     };
     let de: Serializable = BorshDeserialize::deserialize_reader(&mut reader).unwrap();
+    assert_bounded_parity::<Serializable>(&reader.data);
     assert_eq!(de.item1, s.item1);
     assert_eq!(de.item2, s.item2);
     assert_eq!(de.item3, s.item3);
