@@ -48,6 +48,9 @@ pub use ser::helpers::{object_length, to_vec, to_writer};
 pub use ser::BorshSerialize;
 pub mod error;
 
+#[cfg(doctest)]
+mod discriminant_tag_checks;
+
 #[cfg(all(feature = "std", feature = "hashbrown"))]
 compile_error!("feature \"std\" and feature \"hashbrown\" don't make sense at the same time");
 
